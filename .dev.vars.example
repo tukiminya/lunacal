@@ -1,0 +1,16 @@
+# Optional local development overrides.
+# Local admin auth bypass is automatically determined by Vite's import.meta.env.DEV
+# (true in `vite dev`, false in production `vite build`).
+
+# DEV_ADMIN_EMAIL=admin@lunacal.local
+
+# Google Calendar OAuth 2.0 credentials (from Google Cloud Console)
+# Authorized redirect URI (local): http://localhost:5173/api/admin/google/callback
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# GOOGLE_OAUTH_REDIRECT_URI=http://localhost:5173/api/admin/google/callback
+
+# Production Cloudflare Access settings (configure via wrangler vars/secrets)
+# CF_ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
+# CF_ACCESS_AUD=your-access-application-audience-tag
+# CF_ACCESS_ALLOWED_EMAILS=you@example.com

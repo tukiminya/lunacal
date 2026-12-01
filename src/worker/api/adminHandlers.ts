@@ -1,0 +1,434 @@
+import { Effect } from "effect"
+import { HttpApiBuilder } from "effect/http-api"
+import { AdminIdentity, LunacalApi } from "../../shared/api.ts"
+import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
+import {
+  dbCancelBooking,
+  dbCountBookingsForEventType,
+  dbCreateEventType,
+  dbDeleteDateOverride,
+  dbDeleteEventType,
+  dbDeleteGoogleAccount,
+  dbGetBookingById,
+  dbGetEventTypeById,
+  dbGetEventTypeBySlug,
+  dbGetHostSettings,
+  dbListAvailabilityRules,
+  dbListBookings,
+  dbListDateOverrides,
+  dbListEventTypes,
+  dbListGoogleAccounts,
+  dbReplaceAvailabilityRules,
+  dbUpdateEventType,
+  dbUpdateGoogleAccountSettings,
+  dbUpdateGoogleCalendar,
+  dbUpdateHostSettings,
+  dbUpsertDateOverride
+} from "../db/repository.ts"
+import { isValidTimezone, parseHm, parseYmd } from "../domain/timezone.ts"
+import { WorkerEnv } from "../env.ts"
+import {
+  deleteGoogleEventForBooking,
+  isGoogleOAuthConfigured,
+  resolveGoogleRedirectUri,
+  startGoogleOAuth,
+  syncGoogleAccountCalendars
+} from "../google/calendar.ts"
+
+const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const COLOR_REGEX = /^#[0-9a-fA-F]{6}$/
+
+function validateEventTypeNumbers(input: {
+  readonly durationMinutes: number
+  readonly slotIntervalMinutes: number
+  readonly bufferBeforeMinutes: number
+  readonly bufferAfterMinutes: number
+  readonly minNoticeMinutes: number
+  readonly maxDaysAhead: number
+}): string | null {
+  if (!Number.isInteger(input.durationMinutes) || input.durationMinutes < 5 || input.durationMinutes > 480) {
+    return "所要時間は5〜480分の整数で指定してください。"
+  }
+  if (
+    !Number.isInteger(input.slotIntervalMinutes) ||
+    input.slotIntervalMinutes < 5 ||
+    input.slotIntervalMinutes > 240
+  ) {
+    return "開始間隔は5〜240分の整数で指定してください。"
+  }
+  if (
+    !Number.isInteger(input.bufferBeforeMinutes) ||
+    input.bufferBeforeMinutes < 0 ||
+    input.bufferBeforeMinutes > 240
+  ) {
+    return "前バッファは0〜240分の整数で指定してください。"
+  }
+  if (
+    !Number.isInteger(input.bufferAfterMinutes) ||
+    input.bufferAfterMinutes < 0 ||
+    input.bufferAfterMinutes > 240
+  ) {
+    return "後バッファは0〜240分の整数で指定してください。"
+  }
+  if (
+    !Number.isInteger(input.minNoticeMinutes) ||
+    input.minNoticeMinutes < 0 ||
+    input.minNoticeMinutes > 43200
+  ) {
+    return "最短受付時間は0〜43200分の整数で指定してください。"
+  }
+  if (!Number.isInteger(input.maxDaysAhead) || input.maxDaysAhead < 1 || input.maxDaysAhead > 365) {
+    return "受付期間は1〜365日の整数で指定してください。"
+  }
+  return null
+}
+
+export const AdminHandlersLive = HttpApiBuilder.group(LunacalApi, "admin", (handlers) =>
+  handlers
+    .handle("getMe", () =>
+      Effect.gen(function* () {
+        return yield* AdminIdentity
+      })
+    )
+    .handle("getSettings", () => dbGetHostSettings())
+    .handle("updateSettings", ({ payload }) =>
+      Effect.gen(function* () {
+        const name = payload.name.trim()
+        const brandName = payload.brandName.trim()
+        const bio = payload.bio.trim()
+        const email = payload.email.trim()
+        const timezone = payload.timezone.trim()
+
+        if (!name || name.length > 100) {
+          return yield* new BadRequestError({
+            message: "ホスト名を1〜100文字で入力してください。"
+          })
+        }
+        if (!brandName || brandName.length > 100) {
+          return yield* new BadRequestError({
+            message: "サービス名を1〜100文字で入力してください。"
+          })
+        }
+        if (bio.length > 1000) {
+          return yield* new BadRequestError({
+            message: "自己紹介は1000文字以内で入力してください。"
+          })
+        }
+        if (!isValidTimezone(timezone)) {
+          return yield* new BadRequestError({
+            message: "無効なタイムゾーンが指定されました。"
+          })
+        }
+
+        return yield* dbUpdateHostSettings({
+          name,
+          brandName,
+          bio,
+          email,
+          timezone
+        })
+      })
+    )
+    .handle("listEventTypes", () => dbListEventTypes())
+    .handle("createEventType", ({ payload }) =>
+      Effect.gen(function* () {
+        const slug = payload.slug.trim().toLowerCase()
+        const title = payload.title.trim()
+        const description = payload.description.trim()
+        const location = payload.location.trim()
+        const color = payload.color.trim() || "#18181b"
+
+        if (!SLUG_REGEX.test(slug) || slug.length > 80) {
+          return yield* new BadRequestError({
+            message: "URLスラッグは半角英小文字・数字・ハイフンのみで入力してください。"
+          })
+        }
+        if (!title || title.length > 120) {
+          return yield* new BadRequestError({
+            message: "タイトルを1〜120文字で入力してください。"
+          })
+        }
+        if (!COLOR_REGEX.test(color)) {
+          return yield* new BadRequestError({
+            message: "カラーは #RRGGBB 形式で指定してください。"
+          })
+        }
+
+        const numError = validateEventTypeNumbers(payload)
+        if (numError) {
+          return yield* new BadRequestError({ message: numError })
+        }
+
+        const existing = yield* dbGetEventTypeBySlug(slug)
+        if (existing) {
+          return yield* new ConflictError({
+            message: `スラッグ "${slug}" はすでに使用されています。`
+          })
+        }
+
+        return yield* dbCreateEventType({
+          slug,
+          title,
+          description,
+          durationMinutes: payload.durationMinutes,
+          slotIntervalMinutes: payload.slotIntervalMinutes,
+          bufferBeforeMinutes: payload.bufferBeforeMinutes,
+          bufferAfterMinutes: payload.bufferAfterMinutes,
+          minNoticeMinutes: payload.minNoticeMinutes,
+          maxDaysAhead: payload.maxDaysAhead,
+          location,
+          color,
+          allowWeekends: payload.allowWeekends,
+          isActive: payload.isActive
+        })
+      })
+    )
+    .handle("updateEventType", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const existing = yield* dbGetEventTypeById(params.id)
+        if (!existing) {
+          return yield* new NotFoundError({
+            message: "指定された予約メニューが見つかりません。"
+          })
+        }
+
+        const nextSlug = payload.slug !== undefined ? payload.slug.trim().toLowerCase() : existing.slug
+        const nextTitle = payload.title !== undefined ? payload.title.trim() : existing.title
+        const nextColor = payload.color !== undefined ? payload.color.trim() : existing.color
+
+        if (!SLUG_REGEX.test(nextSlug) || nextSlug.length > 80) {
+          return yield* new BadRequestError({
+            message: "URLスラッグは半角英小文字・数字・ハイフンのみで入力してください。"
+          })
+        }
+        if (!nextTitle || nextTitle.length > 120) {
+          return yield* new BadRequestError({
+            message: "タイトルを1〜120文字で入力してください。"
+          })
+        }
+        if (!COLOR_REGEX.test(nextColor)) {
+          return yield* new BadRequestError({
+            message: "カラーは #RRGGBB 形式で指定してください。"
+          })
+        }
+
+        const mergedNumbers = {
+          durationMinutes: payload.durationMinutes ?? existing.durationMinutes,
+          slotIntervalMinutes: payload.slotIntervalMinutes ?? existing.slotIntervalMinutes,
+          bufferBeforeMinutes: payload.bufferBeforeMinutes ?? existing.bufferBeforeMinutes,
+          bufferAfterMinutes: payload.bufferAfterMinutes ?? existing.bufferAfterMinutes,
+          minNoticeMinutes: payload.minNoticeMinutes ?? existing.minNoticeMinutes,
+          maxDaysAhead: payload.maxDaysAhead ?? existing.maxDaysAhead
+        }
+        const numError = validateEventTypeNumbers(mergedNumbers)
+        if (numError) {
+          return yield* new BadRequestError({ message: numError })
+        }
+
+        if (nextSlug !== existing.slug) {
+          const conflict = yield* dbGetEventTypeBySlug(nextSlug)
+          if (conflict && conflict.id !== existing.id) {
+            return yield* new ConflictError({
+              message: `スラッグ "${nextSlug}" はすでに使用されています。`
+            })
+          }
+        }
+
+        return yield* dbUpdateEventType(existing, {
+          ...payload,
+          slug: nextSlug,
+          title: nextTitle,
+          description: payload.description?.trim(),
+          location: payload.location?.trim(),
+          color: nextColor
+        })
+      })
+    )
+    .handle("deleteEventType", ({ params }) =>
+      Effect.gen(function* () {
+        const existing = yield* dbGetEventTypeById(params.id)
+        if (!existing) {
+          return yield* new NotFoundError({
+            message: "指定された予約メニューが見つかりません。"
+          })
+        }
+        const bookingCount = yield* dbCountBookingsForEventType(params.id)
+        if (bookingCount > 0) {
+          return yield* new ConflictError({
+            message:
+              "この予約メニューには過去の予約履歴があるため削除できません。受付を停止する場合は非公開に切り替えてください。"
+          })
+        }
+        yield* dbDeleteEventType(params.id)
+        return { deleted: true }
+      })
+    )
+    .handle("getAvailability", () =>
+      Effect.gen(function* () {
+        const [host, rules, overrides] = yield* Effect.all([
+          dbGetHostSettings(),
+          dbListAvailabilityRules(),
+          dbListDateOverrides()
+        ])
+        return {
+          timezone: host.timezone,
+          rules,
+          overrides
+        }
+      })
+    )
+    .handle("replaceAvailabilityRules", ({ payload }) =>
+      Effect.gen(function* () {
+        for (const rule of payload.rules) {
+          if (!Number.isInteger(rule.dayOfWeek) || rule.dayOfWeek < 0 || rule.dayOfWeek > 6) {
+            return yield* new BadRequestError({
+              message: "曜日は0(日)〜6(土)の範囲で指定してください。"
+            })
+          }
+          const startMin = parseHm(rule.startTime)
+          const endMin = parseHm(rule.endTime)
+          if (startMin === null || endMin === null || endMin <= startMin) {
+            return yield* new BadRequestError({
+              message: `時間帯 (${rule.startTime} - ${rule.endTime}) が不正です。開始時刻は終了時刻より前にしてください。`
+            })
+          }
+        }
+        return yield* dbReplaceAvailabilityRules(payload.rules)
+      })
+    )
+    .handle("upsertDateOverride", ({ payload }) =>
+      Effect.gen(function* () {
+        if (!parseYmd(payload.date)) {
+          return yield* new BadRequestError({
+            message: "日付は YYYY-MM-DD 形式で指定してください。"
+          })
+        }
+        if (!payload.isUnavailable) {
+          if (!payload.startTime || !payload.endTime) {
+            return yield* new BadRequestError({
+              message: "特別受付時間を設定する場合は開始時刻と終了時刻を指定してください。"
+            })
+          }
+          const s = parseHm(payload.startTime)
+          const e = parseHm(payload.endTime)
+          if (s === null || e === null || e <= s) {
+            return yield* new BadRequestError({
+              message: "開始時刻は終了時刻より前にしてください。"
+            })
+          }
+        }
+        return yield* dbUpsertDateOverride({
+          date: payload.date,
+          isUnavailable: payload.isUnavailable,
+          startTime: payload.isUnavailable ? null : payload.startTime,
+          endTime: payload.isUnavailable ? null : payload.endTime,
+          reason: payload.reason.trim()
+        })
+      })
+    )
+    .handle("deleteDateOverride", ({ params }) =>
+      Effect.gen(function* () {
+        const deleted = yield* dbDeleteDateOverride(params.id)
+        if (!deleted) {
+          return yield* new NotFoundError({
+            message: "指定された日程例外が見つかりません。"
+          })
+        }
+        return { deleted: true }
+      })
+    )
+    .handle("listBookings", ({ query }) =>
+      Effect.gen(function* () {
+        const host = yield* dbGetHostSettings()
+        const filter = query.filter ?? "upcoming"
+        return yield* dbListBookings(filter, host)
+      })
+    )
+    .handle("cancelBooking", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const reason = payload.reason.trim()
+        if (reason.length > 500) {
+          return yield* new BadRequestError({
+            message: "キャンセル理由は500文字以内で入力してください。"
+          })
+        }
+        const host = yield* dbGetHostSettings()
+        const existing = yield* dbGetBookingById(params.id, host)
+        if (!existing) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
+        if (existing.status === "cancelled") {
+          return yield* new ConflictError({
+            message: "この予約はすでにキャンセルされています。"
+          })
+        }
+        const updated = yield* dbCancelBooking({
+          id: existing.id,
+          reason,
+          cancelledBy: "host",
+          host
+        })
+        if (!updated) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
+        yield* deleteGoogleEventForBooking(existing.id)
+        return updated
+      })
+    )
+    .handle("listGoogleAccounts", ({ request }) =>
+      Effect.gen(function* () {
+        const workerEnv = yield* WorkerEnv
+        const env = workerEnv.get()
+        const accounts = yield* dbListGoogleAccounts()
+        return {
+          configured: isGoogleOAuthConfigured(env),
+          redirectUriHint: resolveGoogleRedirectUri(request.originalUrl, env),
+          accounts
+        }
+      })
+    )
+    .handle("createGoogleAuthUrl", ({ request }) =>
+      Effect.gen(function* () {
+        const admin = yield* AdminIdentity
+        return yield* startGoogleOAuth(request.originalUrl, admin.email)
+      })
+    )
+    .handle("syncGoogleAccount", ({ params }) => syncGoogleAccountCalendars(params.id))
+    .handle("updateGoogleAccount", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const updated = yield* dbUpdateGoogleAccountSettings(params.id, payload)
+        if (!updated) {
+          return yield* new NotFoundError({
+            message: "指定された Google アカウントが見つかりません。"
+          })
+        }
+        return updated
+      })
+    )
+    .handle("disconnectGoogleAccount", ({ params }) =>
+      Effect.gen(function* () {
+        const deleted = yield* dbDeleteGoogleAccount(params.id)
+        if (!deleted) {
+          return yield* new NotFoundError({
+            message: "指定された Google アカウントが見つかりません。"
+          })
+        }
+        return { deleted: true }
+      })
+    )
+    .handle("updateGoogleCalendar", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const updated = yield* dbUpdateGoogleCalendar(params.id, payload.checkConflicts)
+        if (!updated) {
+          return yield* new NotFoundError({
+            message: "指定されたカレンダーが見つかりません。"
+          })
+        }
+        return updated
+      })
+    )
+)

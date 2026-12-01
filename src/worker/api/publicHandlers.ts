@@ -1,0 +1,372 @@
+import { Effect } from "effect"
+import { HttpApiBuilder } from "effect/http-api"
+import { LunacalApi } from "../../shared/api.ts"
+import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
+import {
+  dbCancelBooking,
+  dbCreateBookingAtomic,
+  dbGetBookingByUid,
+  dbGetEventTypeBySlug,
+  dbGetHostSettings,
+  dbListAvailabilityRules,
+  dbListConfirmedBookingIntervals,
+  dbListDateOverrides,
+  dbListEventTypes
+} from "../db/repository.ts"
+import {
+  computeAvailableDatesForAttendeeMonth,
+  computeSlotsForAttendeeDate,
+  isExactSlotBookable
+} from "../domain/slots.ts"
+import {
+  addDaysYmd,
+  isValidTimezone,
+  parseYm,
+  parseYmd,
+  zonedWallTimeToUtc
+} from "../domain/timezone.ts"
+import {
+  createGoogleEventForBooking,
+  deleteGoogleEventForBooking,
+  fetchAllGoogleBusyIntervals
+} from "../google/calendar.ts"
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const MINUTE_MS = 60_000
+const DAY_MS = 86_400_000
+
+export const PublicHandlersLive = HttpApiBuilder.group(LunacalApi, "public", (handlers) =>
+  handlers
+    .handle("getProfile", () =>
+      Effect.gen(function* () {
+        const [host, eventTypes] = yield* Effect.all([
+          dbGetHostSettings(),
+          dbListEventTypes({ activeOnly: true })
+        ])
+        return {
+          host: {
+            name: host.name,
+            brandName: host.brandName,
+            bio: host.bio,
+            timezone: host.timezone
+          },
+          eventTypes
+        }
+      })
+    )
+    .handle("getEventType", ({ params }) =>
+      Effect.gen(function* () {
+        const [host, eventType] = yield* Effect.all([
+          dbGetHostSettings(),
+          dbGetEventTypeBySlug(params.slug, { activeOnly: true })
+        ])
+        if (!eventType) {
+          return yield* new NotFoundError({
+            message: "指定された予約メニューが見つかりません。"
+          })
+        }
+        return {
+          host: {
+            name: host.name,
+            brandName: host.brandName,
+            bio: host.bio,
+            timezone: host.timezone
+          },
+          eventType
+        }
+      })
+    )
+    .handle("getAvailableDates", ({ params, query }) =>
+      Effect.gen(function* () {
+        const parsedMonth = parseYm(query.month)
+        if (!parsedMonth) {
+          return yield* new BadRequestError({
+            message: "month は YYYY-MM 形式で指定してください。"
+          })
+        }
+        if (!isValidTimezone(query.timezone)) {
+          return yield* new BadRequestError({
+            message: "無効なタイムゾーンが指定されました。"
+          })
+        }
+
+        const [host, eventType, rules, overrides] = yield* Effect.all([
+          dbGetHostSettings(),
+          dbGetEventTypeBySlug(params.slug, { activeOnly: true }),
+          dbListAvailabilityRules(),
+          dbListDateOverrides()
+        ])
+
+        if (!eventType) {
+          return yield* new NotFoundError({
+            message: "指定された予約メニューが見つかりません。"
+          })
+        }
+
+        const nextYear = parsedMonth.month === 12 ? parsedMonth.year + 1 : parsedMonth.year
+        const nextMonth = parsedMonth.month === 12 ? 1 : parsedMonth.month + 1
+        const rangeStart = new Date(
+          zonedWallTimeToUtc(parsedMonth.year, parsedMonth.month, 1, 0, 0, query.timezone).getTime() -
+            2 * DAY_MS
+        )
+        const rangeEnd = new Date(
+          zonedWallTimeToUtc(nextYear, nextMonth, 1, 0, 0, query.timezone).getTime() + 2 * DAY_MS
+        )
+
+        const [d1Bookings, googleBusy] = yield* Effect.all([
+          dbListConfirmedBookingIntervals(rangeStart.toISOString(), rangeEnd.toISOString()),
+          fetchAllGoogleBusyIntervals(rangeStart.toISOString(), rangeEnd.toISOString())
+        ])
+        const existingBookings = [...d1Bookings, ...googleBusy]
+
+        const availableDates = computeAvailableDatesForAttendeeMonth(
+          {
+            eventType,
+            hostTimezone: host.timezone,
+            rules,
+            overrides,
+            existingBookings,
+            now: new Date()
+          },
+          query.month,
+          query.timezone
+        )
+
+        return {
+          month: query.month,
+          timezone: query.timezone,
+          hostTimezone: host.timezone,
+          availableDates
+        }
+      })
+    )
+    .handle("getSlots", ({ params, query }) =>
+      Effect.gen(function* () {
+        const parsedDate = parseYmd(query.date)
+        if (!parsedDate) {
+          return yield* new BadRequestError({
+            message: "date は YYYY-MM-DD 形式で指定してください。"
+          })
+        }
+        if (!isValidTimezone(query.timezone)) {
+          return yield* new BadRequestError({
+            message: "無効なタイムゾーンが指定されました。"
+          })
+        }
+
+        const [host, eventType, rules, overrides] = yield* Effect.all([
+          dbGetHostSettings(),
+          dbGetEventTypeBySlug(params.slug, { activeOnly: true }),
+          dbListAvailabilityRules(),
+          dbListDateOverrides()
+        ])
+
+        if (!eventType) {
+          return yield* new NotFoundError({
+            message: "指定された予約メニューが見つかりません。"
+          })
+        }
+
+        const nextYmd = addDaysYmd(query.date, 1)
+        const parsedNext = parseYmd(nextYmd)!
+        const rangeStart = new Date(
+          zonedWallTimeToUtc(
+            parsedDate.year,
+            parsedDate.month,
+            parsedDate.day,
+            0,
+            0,
+            query.timezone
+          ).getTime() -
+            2 * DAY_MS
+        )
+        const rangeEnd = new Date(
+          zonedWallTimeToUtc(
+            parsedNext.year,
+            parsedNext.month,
+            parsedNext.day,
+            0,
+            0,
+            query.timezone
+          ).getTime() +
+            2 * DAY_MS
+        )
+
+        const [d1Bookings, googleBusy] = yield* Effect.all([
+          dbListConfirmedBookingIntervals(rangeStart.toISOString(), rangeEnd.toISOString()),
+          fetchAllGoogleBusyIntervals(rangeStart.toISOString(), rangeEnd.toISOString())
+        ])
+        const existingBookings = [...d1Bookings, ...googleBusy]
+
+        const slots = computeSlotsForAttendeeDate(
+          {
+            eventType,
+            hostTimezone: host.timezone,
+            rules,
+            overrides,
+            existingBookings,
+            now: new Date()
+          },
+          query.date,
+          query.timezone
+        )
+
+        return {
+          date: query.date,
+          timezone: query.timezone,
+          hostTimezone: host.timezone,
+          slots
+        }
+      })
+    )
+    .handle("createBooking", ({ payload, request }) =>
+      Effect.gen(function* () {
+        const attendeeName = payload.attendeeName.trim()
+        const attendeeEmail = payload.attendeeEmail.trim()
+        const notes = payload.notes.trim()
+
+        if (!attendeeName || attendeeName.length > 120) {
+          return yield* new BadRequestError({
+            message: "お名前を1〜120文字で入力してください。"
+          })
+        }
+        if (!EMAIL_REGEX.test(attendeeEmail) || attendeeEmail.length > 254) {
+          return yield* new BadRequestError({
+            message: "有効なメールアドレスを入力してください。"
+          })
+        }
+        if (!isValidTimezone(payload.attendeeTimezone)) {
+          return yield* new BadRequestError({
+            message: "無効なタイムゾーンが指定されました。"
+          })
+        }
+        if (notes.length > 2000) {
+          return yield* new BadRequestError({
+            message: "メモは2000文字以内で入力してください。"
+          })
+        }
+
+        const startDate = new Date(payload.startAt)
+        if (Number.isNaN(startDate.getTime())) {
+          return yield* new BadRequestError({
+            message: "開始日時の形式が正しくありません。"
+          })
+        }
+
+        const [host, eventType, rules, overrides] = yield* Effect.all([
+          dbGetHostSettings(),
+          dbGetEventTypeBySlug(payload.eventTypeSlug, { activeOnly: true }),
+          dbListAvailabilityRules(),
+          dbListDateOverrides()
+        ])
+
+        if (!eventType) {
+          return yield* new NotFoundError({
+            message: "指定された予約メニューが見つかりません。"
+          })
+        }
+
+        const rangeStart = new Date(startDate.getTime() - DAY_MS)
+        const rangeEnd = new Date(startDate.getTime() + DAY_MS)
+        const [d1Bookings, googleBusy] = yield* Effect.all([
+          dbListConfirmedBookingIntervals(rangeStart.toISOString(), rangeEnd.toISOString()),
+          fetchAllGoogleBusyIntervals(rangeStart.toISOString(), rangeEnd.toISOString())
+        ])
+        const existingBookings = [...d1Bookings, ...googleBusy]
+
+        const bookable = isExactSlotBookable(
+          {
+            eventType,
+            hostTimezone: host.timezone,
+            rules,
+            overrides,
+            existingBookings,
+            now: new Date()
+          },
+          startDate
+        )
+
+        if (!bookable) {
+          return yield* new ConflictError({
+            message: "選択された時間枠はすでに予約されているか、受付対象外です。別の時間枠をお選びください。"
+          })
+        }
+
+        const startMs = startDate.getTime()
+        const endMs = startMs + eventType.durationMinutes * MINUTE_MS
+        const blockedStartMs = startMs - eventType.bufferBeforeMinutes * MINUTE_MS
+        const blockedEndMs = endMs + eventType.bufferAfterMinutes * MINUTE_MS
+
+        const created = yield* dbCreateBookingAtomic({
+          eventType,
+          host,
+          attendeeName,
+          attendeeEmail,
+          attendeeTimezone: payload.attendeeTimezone,
+          notes,
+          startAt: new Date(startMs).toISOString(),
+          endAt: new Date(endMs).toISOString(),
+          blockedStartAt: new Date(blockedStartMs).toISOString(),
+          blockedEndAt: new Date(blockedEndMs).toISOString()
+        })
+
+        if (!created) {
+          return yield* new ConflictError({
+            message: "直前に他の予約が入ったため確定できませんでした。別の時間枠をお選びください。"
+          })
+        }
+
+        const origin = new URL(request.originalUrl).origin
+        yield* createGoogleEventForBooking(created, `${origin}/bookings/${created.uid}`)
+
+        return created
+      })
+    )
+    .handle("getBooking", ({ params }) =>
+      Effect.gen(function* () {
+        const host = yield* dbGetHostSettings()
+        const booking = yield* dbGetBookingByUid(params.uid, host)
+        if (!booking) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
+        return booking
+      })
+    )
+    .handle("cancelBooking", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const reason = payload.reason.trim()
+        if (reason.length > 500) {
+          return yield* new BadRequestError({
+            message: "キャンセル理由は500文字以内で入力してください。"
+          })
+        }
+        const host = yield* dbGetHostSettings()
+        const existing = yield* dbGetBookingByUid(params.uid, host)
+        if (!existing) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
+        if (existing.status === "cancelled") {
+          return yield* new ConflictError({
+            message: "この予約はすでにキャンセルされています。"
+          })
+        }
+        const updated = yield* dbCancelBooking({
+          id: existing.id,
+          reason,
+          cancelledBy: "attendee",
+          host
+        })
+        if (!updated) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
+        yield* deleteGoogleEventForBooking(existing.id)
+        return updated
+      })
+    )
+)

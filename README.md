@@ -1,0 +1,91 @@
+# Lunacal
+
+Cal.com のような予約受付サービスの MVP。単一の Cloudflare Worker 上で静的 SPA と API の両方を配信し、Cloudflare D1 / KV を利用して予約・複数アカウントの Google Calendar 連携を管理、管理画面を Cloudflare Access で保護します。
+
+## 技術スタック
+
+- **TypeScript & pnpm**
+- **Effect.ts (`effect@4`)**: `HttpApi` / `HttpApiBuilder` / `HttpApiClient` / `@effect/sql-d1`
+- **TanStack Router** (file-based routing) + **TanStack Query**
+- **Tailwind CSS v4**
+- **Cloudflare Workers** (単一 Worker: `@cloudflare/vite-plugin` + Workers Assets SPA + `/api/*` Worker ハンドラ)
+- **Cloudflare D1** (予約・イベント・受付時間・Google カレンダー連携情報)
+- **Cloudflare KV** (`OAUTH_KV`: Google OAuth 2.0 の一時的な `state` / PKCE `codeVerifier` 管理)
+- **Cloudflare Access** (`Cf-Access-Jwt-Assertion` / `CF_Authorization` JWT を JWKS で検証)
+- **Better Auth OAuth2 (`@better-auth/core/oauth2`)** (Google OAuth 2.0 + PKCE + トークンリフレッシュ)
+
+## 機能
+
+### 公開予約画面
+- `/` — ホストプロフィールと公開中の予約メニュー一覧（平日限定 / 土日可バッジ付き）
+- `/book/$slug` — Cal.com 風 3 ペイン予約画面（月カレンダー、タイムゾーン切替、12h/24h 切替、Google Calendar 含むリアルタイム空き枠判定、予約フォーム、二重予約の原子チェック）
+- `/bookings/$uid` — 予約確定ページ（詳細表示、`.ics` カレンダーファイルダウンロード、URL コピー、予約者セルフキャンセル・Google Calendar 予定削除連携）
+
+### 管理画面 (`/admin`, Cloudflare Access 保護)
+- `/admin` — 予約一覧（今後の予約 / 過去の予約 / キャンセル済み / すべて）とホストキャンセル
+- `/admin/event-types` — 予約メニューの作成・編集・公開/非公開切替・**平日限定 / 休日も予約可の設定**・削除・URL コピー
+- `/admin/availability` — 曜日ごとの複数時間帯設定と特定日の例外設定（終日休み / 特別受付時間）
+- `/admin/calendars` — **Google Calendar 複数アカウント連携**（アカウント追加、カレンダーごとの重複チェック ON/OFF、新規予約の書き込み先アカウント/カレンダー選択、再同期、連携解除）
+- `/admin/settings` — ホスト表示名・ブランド名・自己紹介・連絡先メール・基準タイムゾーン設定
+
+## ローカル開発
+
+ローカル開発の管理者認証バイパスは Vite の `import.meta.env.DEV`（`vite dev` 時のみ `true`、本番ビルド `vite build` では静的に `false`）で自動判定されます。
+
+```bash
+# 1. 依存関係のインストール
+pnpm install
+
+# 2. ローカル D1 マイグレーション適用（スキーマ作成 + 初期シード）
+pnpm db:migrate:local
+
+# 3. Google Calendar 連携をローカルで試す場合は .dev.vars に設定
+cp .dev.vars.example .dev.vars
+# GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET を記入
+
+# 4. 開発サーバー起動（単一 Worker + Vite HMR + ローカル D1/KV）
+pnpm dev
+```
+
+## テスト・ビルド
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+## Cloudflare 本番デプロイ手順
+
+1. **D1 データベース & KV Namespace を作成**
+   ```bash
+   pnpm wrangler d1 create lunacal-db
+   pnpm wrangler kv namespace create OAUTH_KV
+   ```
+   出力された `database_id` と KV `id` を `wrangler.jsonc` に設定します。
+
+2. **本番 D1 へマイグレーション適用**
+   ```bash
+   pnpm db:migrate:remote
+   ```
+
+3. **Cloudflare Access の設定**
+   - Cloudflare Zero Trust Dashboard → **Access** → **Applications** → **Self-hosted** アプリケーションを作成し、`/admin*` および `/api/admin*` を保護します。
+   - 以下を `wrangler.jsonc` の `vars` または `wrangler secret put` に設定します:
+     - `CF_ACCESS_TEAM_DOMAIN`: `your-team.cloudflareaccess.com`
+     - `CF_ACCESS_AUD`: `<Application AUD Tag>`
+     - `CF_ACCESS_ALLOWED_EMAILS` (任意): `admin@example.com`
+
+4. **Google Calendar OAuth 2.0 の設定**
+   - Google Cloud Console で Google Calendar API を有効化し、OAuth 2.0 クライアント ID (Web アプリケーション) を作成します。
+   - 承認済みリダイレクト URI に `https://<your-domain>/api/admin/google/callback`（ローカル用は `http://localhost:5173/api/admin/google/callback`）を追加します。
+   - シークレットを登録します:
+     ```bash
+     pnpm wrangler secret put GOOGLE_CLIENT_ID
+     pnpm wrangler secret put GOOGLE_CLIENT_SECRET
+     ```
+
+5. **単一 Worker としてデプロイ**
+   ```bash
+   pnpm deploy
+   ```

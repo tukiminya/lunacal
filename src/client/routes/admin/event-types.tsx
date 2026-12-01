@@ -1,0 +1,586 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { createFileRoute, Link } from "@tanstack/react-router"
+import {
+  AlertCircle,
+  Check,
+  Clock,
+  Copy,
+  ExternalLink,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  X
+} from "lucide-react"
+import { useState } from "react"
+import type { EventType } from "../../../shared/schemas.ts"
+import { ApiClientError, runApi } from "../../lib/api.ts"
+
+export const Route = createFileRoute("/admin/event-types")({
+  component: AdminEventTypesPage
+})
+
+const COLOR_PRESETS = ["#18181b", "#2563eb", "#059669", "#7c3aed", "#ea580c", "#db2777"]
+
+interface EventTypeFormState {
+  title: string
+  slug: string
+  description: string
+  durationMinutes: number
+  slotIntervalMinutes: number
+  bufferBeforeMinutes: number
+  bufferAfterMinutes: number
+  minNoticeMinutes: number
+  maxDaysAhead: number
+  location: string
+  color: string
+  allowWeekends: boolean
+  isActive: boolean
+}
+
+const DEFAULT_FORM: EventTypeFormState = {
+  title: "",
+  slug: "",
+  description: "",
+  durationMinutes: 30,
+  slotIntervalMinutes: 15,
+  bufferBeforeMinutes: 0,
+  bufferAfterMinutes: 10,
+  minNoticeMinutes: 60,
+  maxDaysAhead: 60,
+  location: "オンライン",
+  color: "#18181b",
+  allowWeekends: false,
+  isActive: true
+}
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+}
+
+function AdminEventTypesPage() {
+  const queryClient = useQueryClient()
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState<EventType | null>(null)
+  const [form, setForm] = useState<EventTypeFormState>(DEFAULT_FORM)
+  const [formError, setFormError] = useState<string | null>(null)
+  const [pageError, setPageError] = useState<string | null>(null)
+  const [copiedId, setCopiedId] = useState<string | null>(null)
+
+  const listQuery = useQuery({
+    queryKey: ["admin", "event-types"],
+    queryFn: () => runApi((client) => client.admin.listEventTypes())
+  })
+
+  const createMutation = useMutation({
+    mutationFn: (payload: EventTypeFormState) =>
+      runApi((client) => client.admin.createEventType({ payload })),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "event-types"] })
+      queryClient.invalidateQueries({ queryKey: ["public", "profile"] })
+      setModalOpen(false)
+    },
+    onError: (err) => {
+      setFormError(err instanceof ApiClientError ? err.message : "作成に失敗しました。")
+    }
+  })
+
+  const updateMutation = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<EventTypeFormState> }) =>
+      runApi((client) => client.admin.updateEventType({ params: { id }, payload })),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "event-types"] })
+      queryClient.invalidateQueries({ queryKey: ["public", "profile"] })
+      setModalOpen(false)
+      setPageError(null)
+    },
+    onError: (err) => {
+      const msg = err instanceof ApiClientError ? err.message : "更新に失敗しました。"
+      if (modalOpen) {
+        setFormError(msg)
+      } else {
+        setPageError(msg)
+      }
+    }
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) =>
+      runApi((client) => client.admin.deleteEventType({ params: { id } })),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin", "event-types"] })
+      queryClient.invalidateQueries({ queryKey: ["public", "profile"] })
+      setPageError(null)
+    },
+    onError: (err) => {
+      setPageError(err instanceof ApiClientError ? err.message : "削除に失敗しました。")
+    }
+  })
+
+  const openCreateModal = () => {
+    setEditing(null)
+    setForm(DEFAULT_FORM)
+    setFormError(null)
+    setModalOpen(true)
+  }
+
+  const openEditModal = (et: EventType) => {
+    setEditing(et)
+    setForm({
+      title: et.title,
+      slug: et.slug,
+      description: et.description,
+      durationMinutes: et.durationMinutes,
+      slotIntervalMinutes: et.slotIntervalMinutes,
+      bufferBeforeMinutes: et.bufferBeforeMinutes,
+      bufferAfterMinutes: et.bufferAfterMinutes,
+      minNoticeMinutes: et.minNoticeMinutes,
+      maxDaysAhead: et.maxDaysAhead,
+      location: et.location,
+      color: et.color,
+      allowWeekends: et.allowWeekends,
+      isActive: et.isActive
+    })
+    setFormError(null)
+    setModalOpen(true)
+  }
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    setFormError(null)
+    if (editing) {
+      updateMutation.mutate({ id: editing.id, payload: form })
+    } else {
+      createMutation.mutate(form)
+    }
+  }
+
+  const handleCopyBookingLink = async (et: EventType) => {
+    try {
+      const url = `${window.location.origin}/book/${et.slug}`
+      await navigator.clipboard.writeText(url)
+      setCopiedId(et.id)
+      setTimeout(() => setCopiedId(null), 1800)
+    } catch {
+      // ignore
+    }
+  }
+
+  const isSaving = createMutation.isPending || updateMutation.isPending
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-zinc-900">予約メニュー</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            予約ページに公開するミーティング枠（所要時間・バッファ・受付条件）を管理します。
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openCreateModal}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-zinc-800"
+        >
+          <Plus className="h-4 w-4" />
+          新規作成
+        </button>
+      </div>
+
+      {pageError && (
+        <div className="mt-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <AlertCircle className="h-4 w-4 shrink-0" />
+          <span>{pageError}</span>
+        </div>
+      )}
+
+      <div className="mt-6">
+        {listQuery.isLoading ? (
+          <div className="flex items-center justify-center py-16">
+            <Loader2 className="h-6 w-6 animate-spin text-zinc-400" />
+          </div>
+        ) : (listQuery.data?.length ?? 0) === 0 ? (
+          <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center">
+            <p className="text-sm font-medium text-zinc-700">予約メニューがまだありません</p>
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
+            >
+              <Plus className="h-4 w-4" />
+              最初の予約メニューを作成
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {listQuery.data!.map((et) => (
+              <div
+                key={et.id}
+                className="relative overflow-hidden rounded-2xl border border-zinc-200 bg-white p-5 shadow-2xs"
+              >
+                <div
+                  className="absolute inset-y-0 left-0 w-1"
+                  style={{ backgroundColor: et.color }}
+                />
+                <div className="flex flex-col gap-4 pl-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-zinc-900">{et.title}</h2>
+                      <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-700">
+                        <Clock className="h-3 w-3 text-zinc-500" />
+                        {et.durationMinutes}分
+                      </span>
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-xs font-medium ${
+                          et.allowWeekends
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        {et.allowWeekends ? "土日可" : "平日限定"}
+                      </span>
+                      {!et.isActive && (
+                        <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-500">
+                          非公開
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs font-mono text-zinc-500">/book/{et.slug}</p>
+                    {et.description && (
+                      <p className="mt-1.5 line-clamp-2 text-sm text-zinc-600">{et.description}</p>
+                    )}
+                    <p className="mt-2 text-xs text-zinc-400">
+                      間隔: {et.slotIntervalMinutes}分 / バッファ: 前{et.bufferBeforeMinutes}分・後
+                      {et.bufferAfterMinutes}分 / 最短受付: {et.minNoticeMinutes}分前 / 最大
+                      {et.maxDaysAhead}日先
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">
+                      <input
+                        type="checkbox"
+                        checked={et.isActive}
+                        onChange={(e) =>
+                          updateMutation.mutate({
+                            id: et.id,
+                            payload: { isActive: e.target.checked }
+                          })
+                        }
+                        className="h-3.5 w-3.5 rounded accent-zinc-900"
+                      />
+                      公開
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyBookingLink(et)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    >
+                      {copiedId === et.id ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedId === et.id ? "コピー済" : "URLコピー"}
+                    </button>
+                    {et.isActive && (
+                      <Link
+                        to="/book/$slug"
+                        params={{ slug: et.slug }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                        title="予約ページを開く"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(et)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      編集
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.confirm(`「${et.title}」を削除しますか？`)) {
+                          deleteMutation.mutate(et.id)
+                        }
+                      }}
+                      className="inline-flex items-center rounded-lg border border-zinc-200 p-1.5 text-zinc-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                      title="削除"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Create / Edit Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-zinc-900/40 p-4 backdrop-blur-[1px]">
+          <div className="my-8 w-full max-w-xl rounded-2xl border border-zinc-200 bg-white shadow-xl">
+            <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
+              <h2 className="text-base font-bold text-zinc-900">
+                {editing ? "予約メニューを編集" : "新しい予約メニュー"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmit} className="space-y-4 p-6">
+              {formError && (
+                <div className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">タイトル *</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.title}
+                    onChange={(e) => {
+                      const title = e.target.value
+                      setForm((prev) => ({
+                        ...prev,
+                        title,
+                        slug: !editing && !prev.slug ? slugify(title) : prev.slug
+                      }))
+                    }}
+                    placeholder="30分 オンラインミーティング"
+                    className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">URLスラッグ *</label>
+                  <input
+                    type="text"
+                    required
+                    value={form.slug}
+                    onChange={(e) => setForm((prev) => ({ ...prev, slug: e.target.value }))}
+                    placeholder="30min-meeting"
+                    className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 font-mono text-sm outline-none focus:border-zinc-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-700">説明</label>
+                <textarea
+                  rows={2}
+                  value={form.description}
+                  onChange={(e) => setForm((prev) => ({ ...prev, description: e.target.value }))}
+                  placeholder="ミーティングの目的や内容を入力"
+                  className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-700">場所 / 会議形式</label>
+                <input
+                  type="text"
+                  value={form.location}
+                  onChange={(e) => setForm((prev) => ({ ...prev, location: e.target.value }))}
+                  placeholder="オンライン（予約確定後にURLをご案内）"
+                  className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">所要時間 (分)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={480}
+                    required
+                    value={form.durationMinutes}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, durationMinutes: Number(e.target.value) }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">開始間隔 (分)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={240}
+                    required
+                    value={form.slotIntervalMinutes}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, slotIntervalMinutes: Number(e.target.value) }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">最大受付 (日先)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    required
+                    value={form.maxDaysAhead}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, maxDaysAhead: Number(e.target.value) }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">前バッファ (分)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={240}
+                    required
+                    value={form.bufferBeforeMinutes}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, bufferBeforeMinutes: Number(e.target.value) }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">後バッファ (分)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={240}
+                    required
+                    value={form.bufferAfterMinutes}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, bufferAfterMinutes: Number(e.target.value) }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700">最短受付 (分前)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={43200}
+                    required
+                    value={form.minNoticeMinutes}
+                    onChange={(e) =>
+                      setForm((prev) => ({ ...prev, minNoticeMinutes: Number(e.target.value) }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <span className="block text-xs font-medium text-zinc-700">予約可能な曜日区分</span>
+                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, allowWeekends: false }))}
+                    className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
+                      !form.allowWeekends
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                    }`}
+                  >
+                    <p className="font-semibold">平日限定</p>
+                    <p className={`mt-0.5 ${!form.allowWeekends ? "text-zinc-300" : "text-zinc-500"}`}>
+                      月〜金のみ予約可能
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, allowWeekends: true }))}
+                    className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
+                      form.allowWeekends
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                    }`}
+                  >
+                    <p className="font-semibold">休日も予約可</p>
+                    <p className={`mt-0.5 ${form.allowWeekends ? "text-zinc-300" : "text-zinc-500"}`}>
+                      土日も含めて予約可能
+                    </p>
+                  </button>
+                </div>
+                {form.allowWeekends && (
+                  <p className="mt-1.5 text-[11px] text-zinc-500">
+                    ※ 土日の時間帯は「受付時間」ページで設定されたルールに従います。
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
+                <div>
+                  <span className="block text-xs font-medium text-zinc-700">アクセントカラー</span>
+                  <div className="mt-1.5 flex items-center gap-2">
+                    {COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setForm((prev) => ({ ...prev, color: c }))}
+                        className={`h-6 w-6 rounded-full transition ${
+                          form.color === c ? "ring-2 ring-zinc-900 ring-offset-2" : ""
+                        }`}
+                        style={{ backgroundColor: c }}
+                        aria-label={c}
+                      />
+                    ))}
+                  </div>
+                </div>
+
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-800">
+                  <input
+                    type="checkbox"
+                    checked={form.isActive}
+                    onChange={(e) => setForm((prev) => ({ ...prev, isActive: e.target.checked }))}
+                    className="h-4 w-4 rounded accent-zinc-900"
+                  />
+                  公開して予約を受け付ける
+                </label>
+              </div>
+
+              <div className="flex justify-end gap-2 border-t border-zinc-100 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="rounded-lg px-4 py-2 text-sm font-medium text-zinc-600 hover:bg-zinc-100"
+                >
+                  キャンセル
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-5 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-60"
+                >
+                  {isSaving && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {editing ? "保存する" : "作成する"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
