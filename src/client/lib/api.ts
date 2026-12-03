@@ -1,9 +1,10 @@
 import { Cause, Effect, Exit } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
-import { LunacalApi } from "../../shared/api.ts"
+import { LunaCalApi } from "../../shared/api.ts"
+import type { HostSettings } from "../../shared/schemas.ts"
 
-export type LunacalClient = HttpApiClient.ForApi<typeof LunacalApi>
+export type LunaCalClient = HttpApiClient.ForApi<typeof LunaCalApi>
 
 export class ApiClientError extends Error {
   readonly tag: string
@@ -44,10 +45,10 @@ function getBaseUrl(): string {
 }
 
 export async function runApi<A, E>(
-  fn: (client: LunacalClient) => Effect.Effect<A, E>
+  fn: (client: LunaCalClient) => Effect.Effect<A, E>
 ): Promise<A> {
   const program = Effect.gen(function* () {
-    const client = yield* HttpApiClient.make(LunacalApi, {
+    const client = yield* HttpApiClient.make(LunaCalApi, {
       baseUrl: getBaseUrl()
     })
     return yield* fn(client)
@@ -58,4 +59,27 @@ export async function runApi<A, E>(
     return exit.value
   }
   throw toApiClientError(Cause.squash(exit.cause))
+}
+
+export async function uploadHostAvatar(file: File): Promise<HostSettings> {
+  const formData = new FormData()
+  formData.append("file", file)
+
+  const res = await fetch(`${getBaseUrl()}/api/admin/settings/avatar`, {
+    method: "POST",
+    body: formData
+  })
+
+  let data: unknown = null
+  try {
+    data = await res.json()
+  } catch {
+    data = null
+  }
+
+  if (!res.ok) {
+    throw toApiClientError(data)
+  }
+
+  return data as HostSettings
 }

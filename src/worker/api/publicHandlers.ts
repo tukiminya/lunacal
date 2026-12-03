@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
-import { LunacalApi } from "../../shared/api.ts"
+import { LunaCalApi } from "../../shared/api.ts"
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
 import {
   dbCancelBooking,
@@ -35,7 +35,7 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MINUTE_MS = 60_000
 const DAY_MS = 86_400_000
 
-export const PublicHandlersLive = HttpApiBuilder.group(LunacalApi, "public", (handlers) =>
+export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (handlers) =>
   handlers
     .handle("getProfile", () =>
       Effect.gen(function* () {
@@ -47,7 +47,8 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunacalApi, "public", (ha
           host: {
             name: host.name,
             bio: host.bio,
-            timezone: host.timezone
+            timezone: host.timezone,
+            avatarUrl: host.avatarUrl
           },
           eventTypes
         }
@@ -68,7 +69,8 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunacalApi, "public", (ha
           host: {
             name: host.name,
             bio: host.bio,
-            timezone: host.timezone
+            timezone: host.timezone,
+            avatarUrl: host.avatarUrl
           },
           eventType
         }

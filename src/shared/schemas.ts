@@ -3,7 +3,8 @@ import { Schema } from "effect"
 export const HostProfile = Schema.Struct({
   name: Schema.String,
   bio: Schema.String,
-  timezone: Schema.String
+  timezone: Schema.String,
+  avatarUrl: Schema.NullOr(Schema.String)
 })
 export type HostProfile = typeof HostProfile.Type
 
@@ -11,6 +12,7 @@ export const HostSettings = Schema.Struct({
   name: Schema.String,
   bio: Schema.String,
   timezone: Schema.String,
+  avatarUrl: Schema.NullOr(Schema.String),
   updatedAt: Schema.String
 })
 export type HostSettings = typeof HostSettings.Type

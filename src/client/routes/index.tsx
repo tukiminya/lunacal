@@ -1,20 +1,13 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { ArrowRight, Clock, Globe, MapPin, Shield } from "lucide-react"
+import { HostAvatar } from "../components/HostAvatar.tsx"
 import { Logo } from "../components/Logo.tsx"
 import { runApi } from "../lib/api.ts"
 
 export const Route = createFileRoute("/")({
   component: PublicHomePage
 })
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/)
-  if (parts.length >= 2) {
-    return `${parts[0]![0] ?? ""}${parts[1]![0] ?? ""}`.toUpperCase()
-  }
-  return name.trim().slice(0, 2).toUpperCase() || "LC"
-}
 
 function PublicHomePage() {
   const { data, isLoading, error } = useQuery({
@@ -63,9 +56,12 @@ function PublicHomePage() {
         ) : data ? (
           <div>
             <div className="mb-10 flex flex-col items-center text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-zinc-900 text-lg font-semibold text-white shadow-sm ring-4 ring-white">
-                {getInitials(data.host.name)}
-              </div>
+              <HostAvatar
+                name={data.host.name}
+                avatarUrl={data.host.avatarUrl}
+                size="lg"
+                className="shadow-sm ring-4 ring-white"
+              />
               <h1 className="mt-4 text-2xl font-bold tracking-tight text-zinc-900">
                 {data.host.name}
               </h1>

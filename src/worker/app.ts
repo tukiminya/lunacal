@@ -1,7 +1,7 @@
 import { Effect, Layer, Scheduler } from "effect"
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
-import { LunacalApi } from "../shared/api.ts"
+import { LunaCalApi } from "../shared/api.ts"
 import { AdminHandlersLive } from "./api/adminHandlers.ts"
 import { PublicHandlersLive } from "./api/publicHandlers.ts"
 import {
@@ -87,7 +87,7 @@ export function createApiWebHandler(getEnv: () => Env) {
   )
 
   const ApiLive = Layer.mergeAll(
-    HttpApiBuilder.layer(LunacalApi).pipe(
+    HttpApiBuilder.layer(LunaCalApi).pipe(
       Layer.provide(HandlersLive),
       HttpRouter.provideRequest(EnvLive)
     ),

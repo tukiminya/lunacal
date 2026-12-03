@@ -115,6 +115,10 @@ const AdminGroup = HttpApiGroup.make("admin")
       success: HostSettings,
       error: [BadRequestError, InternalError]
     }),
+    HttpApiEndpoint.delete("deleteAvatar", "/admin/settings/avatar", {
+      success: HostSettings,
+      error: [InternalError]
+    }),
     HttpApiEndpoint.get("listEventTypes", "/admin/event-types", {
       success: Schema.Array(EventType),
       error: [InternalError]
@@ -202,6 +206,6 @@ const AdminGroup = HttpApiGroup.make("admin")
   )
   .middleware(CloudflareAccessMiddleware)
 
-export const LunacalApi = HttpApi.make("lunacal")
+export const LunaCalApi = HttpApi.make("lunacal")
   .add(PublicGroup, AdminGroup)
   .prefix("/api")

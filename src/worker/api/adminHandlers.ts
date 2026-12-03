@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
-import { AdminIdentity, LunacalApi } from "../../shared/api.ts"
+import { AdminIdentity, LunaCalApi } from "../../shared/api.ts"
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
 import {
   dbCancelBooking,
@@ -22,6 +22,7 @@ import {
   dbUpdateEventType,
   dbUpdateGoogleAccountSettings,
   dbUpdateGoogleCalendar,
+  dbUpdateHostAvatarKey,
   dbUpdateHostSettings,
   dbUpsertDateOverride
 } from "../db/repository.ts"
@@ -83,7 +84,7 @@ function validateEventTypeNumbers(input: {
   return null
 }
 
-export const AdminHandlersLive = HttpApiBuilder.group(LunacalApi, "admin", (handlers) =>
+export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (handlers) =>
   handlers
     .handle("getMe", () =>
       Effect.gen(function* () {
@@ -118,6 +119,20 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunacalApi, "admin", (hand
           bio,
           timezone
         })
+      })
+    )
+    .handle("deleteAvatar", () =>
+      Effect.gen(function* () {
+        const workerEnv = yield* WorkerEnv
+        const env = workerEnv.get()
+        const { previousAvatarKey, settings } = yield* dbUpdateHostAvatarKey("")
+        if (previousAvatarKey && env.AVATARS_BUCKET) {
+          yield* Effect.tryPromise({
+            try: () => env.AVATARS_BUCKET!.delete(previousAvatarKey),
+            catch: () => undefined
+          }).pipe(Effect.ignore)
+        }
+        return settings
       })
     )
     .handle("listEventTypes", () => dbListEventTypes())

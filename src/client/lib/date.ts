@@ -115,7 +115,7 @@ export function buildIcsContent(booking: BookingDetail): string {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//Lunacal//Scheduling//EN",
+    "PRODID:-//LunaCal//Scheduling//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "BEGIN:VEVENT",

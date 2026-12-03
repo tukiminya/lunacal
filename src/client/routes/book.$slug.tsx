@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import type { TimeSlot } from "../../shared/schemas.ts"
+import { HostAvatar } from "../components/HostAvatar.tsx"
 import { Logo } from "../components/Logo.tsx"
 import { ApiClientError, runApi } from "../lib/api.ts"
 import {
@@ -252,8 +253,11 @@ function BookingSlugPage() {
             {/* Left Info Panel */}
             <aside className="flex flex-col justify-between p-6">
               <div>
-                <p className="text-xs font-medium text-zinc-500">{host.name}</p>
-                <h1 className="mt-1 text-xl font-bold tracking-tight text-zinc-900">
+                <div className="flex items-center gap-2">
+                  <HostAvatar name={host.name} avatarUrl={host.avatarUrl} size="sm" />
+                  <p className="text-xs font-medium text-zinc-500">{host.name}</p>
+                </div>
+                <h1 className="mt-2.5 text-xl font-bold tracking-tight text-zinc-900">
                   {eventType.title}
                 </h1>
                 {eventType.description && (
