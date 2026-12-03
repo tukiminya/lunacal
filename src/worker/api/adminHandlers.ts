@@ -2,7 +2,10 @@ import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { AdminIdentity, LunaCalApi } from "../../shared/api.ts"
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
+import { parseHttpUrl } from "../../shared/location.ts"
+import type { LocationType } from "../../shared/schemas.ts"
 import {
+  dbApproveBooking,
   dbCancelBooking,
   dbCountBookingsForEventType,
   dbCreateEventType,
@@ -19,6 +22,7 @@ import {
   dbListEventTypes,
   dbListGoogleAccounts,
   dbReplaceAvailabilityRules,
+  dbRequestRescheduleBooking,
   dbUpdateEventType,
   dbUpdateGoogleAccountSettings,
   dbUpdateGoogleCalendar,
@@ -29,6 +33,7 @@ import {
 import { isValidTimezone, parseHm, parseYmd } from "../domain/timezone.ts"
 import { WorkerEnv } from "../env.ts"
 import {
+  createGoogleEventForBooking,
   deleteGoogleEventForBooking,
   isGoogleOAuthConfigured,
   resolveGoogleRedirectUri,
@@ -38,6 +43,30 @@ import {
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const COLOR_REGEX = /^#[0-9a-fA-F]{6}$/
+
+function normalizeAndValidateLocation(
+  locationType: LocationType,
+  rawLocation: string
+): { readonly ok: true; readonly location: string } | { readonly ok: false; readonly message: string } {
+  const trimmed = rawLocation.trim()
+  if (locationType === "google_meet") {
+    return { ok: true, location: "" }
+  }
+  if (locationType === "url") {
+    const parsed = parseHttpUrl(trimmed)
+    if (!parsed || trimmed.length > 1000) {
+      return {
+        ok: false,
+        message: "会議 URL は有効な http:// または https:// URL を入力してください。"
+      }
+    }
+    return { ok: true, location: parsed.toString() }
+  }
+  if (trimmed.length > 500) {
+    return { ok: false, message: "場所は500文字以内で入力してください。" }
+  }
+  return { ok: true, location: trimmed }
+}
 
 function validateEventTypeNumbers(input: {
   readonly durationMinutes: number
@@ -141,7 +170,7 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
         const slug = payload.slug.trim().toLowerCase()
         const title = payload.title.trim()
         const description = payload.description.trim()
-        const location = payload.location.trim()
+        const locationType = payload.locationType
         const color = payload.color.trim() || "#18181b"
 
         if (!SLUG_REGEX.test(slug) || slug.length > 80) {
@@ -158,6 +187,11 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           return yield* new BadRequestError({
             message: "カラーは #RRGGBB 形式で指定してください。"
           })
+        }
+
+        const locResult = normalizeAndValidateLocation(locationType, payload.location)
+        if (!locResult.ok) {
+          return yield* new BadRequestError({ message: locResult.message })
         }
 
         const numError = validateEventTypeNumbers(payload)
@@ -182,9 +216,11 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           bufferAfterMinutes: payload.bufferAfterMinutes,
           minNoticeMinutes: payload.minNoticeMinutes,
           maxDaysAhead: payload.maxDaysAhead,
-          location,
+          locationType,
+          location: locResult.location,
           color,
           allowWeekends: payload.allowWeekends,
+          requiresApproval: payload.requiresApproval,
           isActive: payload.isActive
         })
       })
@@ -201,6 +237,8 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
         const nextSlug = payload.slug !== undefined ? payload.slug.trim().toLowerCase() : existing.slug
         const nextTitle = payload.title !== undefined ? payload.title.trim() : existing.title
         const nextColor = payload.color !== undefined ? payload.color.trim() : existing.color
+        const nextLocationType = payload.locationType ?? existing.locationType
+        const rawLocation = payload.location !== undefined ? payload.location : existing.location
 
         if (!SLUG_REGEX.test(nextSlug) || nextSlug.length > 80) {
           return yield* new BadRequestError({
@@ -216,6 +254,11 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           return yield* new BadRequestError({
             message: "カラーは #RRGGBB 形式で指定してください。"
           })
+        }
+
+        const locResult = normalizeAndValidateLocation(nextLocationType, rawLocation)
+        if (!locResult.ok) {
+          return yield* new BadRequestError({ message: locResult.message })
         }
 
         const mergedNumbers = {
@@ -245,7 +288,8 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           slug: nextSlug,
           title: nextTitle,
           description: payload.description?.trim(),
-          location: payload.location?.trim(),
+          locationType: nextLocationType,
+          location: locResult.location,
           color: nextColor
         })
       })
@@ -382,6 +426,68 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           })
         }
         yield* deleteGoogleEventForBooking(existing.id)
+        return updated
+      })
+    )
+    .handle("approveBooking", ({ params, request }) =>
+      Effect.gen(function* () {
+        const host = yield* dbGetHostSettings()
+        const existing = yield* dbGetBookingById(params.id, host)
+        if (!existing) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
+        if (existing.status !== "pending") {
+          return yield* new ConflictError({
+            message: "承認待ちの予約のみ承認できます。"
+          })
+        }
+        const approved = yield* dbApproveBooking(existing.id, host)
+        if (!approved) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
+        const origin = new URL(request.originalUrl).origin
+        const meetUrl = yield* createGoogleEventForBooking(
+          approved,
+          `${origin}/bookings/${approved.uid}`
+        )
+        return meetUrl ? { ...approved, eventLocation: meetUrl } : approved
+      })
+    )
+    .handle("requestRescheduleBooking", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const reason = payload.reason.trim()
+        if (reason.length > 500) {
+          return yield* new BadRequestError({
+            message: "リスケ依頼メッセージは500文字以内で入力してください。"
+          })
+        }
+        const host = yield* dbGetHostSettings()
+        const existing = yield* dbGetBookingById(params.id, host)
+        if (!existing) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
+        if (existing.status !== "pending" && existing.status !== "confirmed") {
+          return yield* new ConflictError({
+            message: "承認待ちまたは確定済みの予約のみリスケを依頼できます。"
+          })
+        }
+        yield* deleteGoogleEventForBooking(existing.id)
+        const updated = yield* dbRequestRescheduleBooking({
+          id: existing.id,
+          reason,
+          host
+        })
+        if (!updated) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
         return updated
       })
     )

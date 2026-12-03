@@ -6,14 +6,18 @@ import {
   Clock,
   Copy,
   ExternalLink,
+  Link2,
   Loader2,
+  MapPin,
   Pencil,
   Plus,
   Trash2,
   X
 } from "lucide-react"
 import { useState } from "react"
-import type { EventType } from "../../../shared/schemas.ts"
+import { detectUrlServiceBrand } from "../../../shared/location.ts"
+import type { EventType, LocationType } from "../../../shared/schemas.ts"
+import { LocationDisplay, ServiceBrandIcon } from "../../components/LocationDisplay.tsx"
 import { ApiClientError, runApi } from "../../lib/api.ts"
 
 export const Route = createFileRoute("/admin/event-types")({
@@ -32,9 +36,11 @@ interface EventTypeFormState {
   bufferAfterMinutes: number
   minNoticeMinutes: number
   maxDaysAhead: number
+  locationType: LocationType
   location: string
   color: string
   allowWeekends: boolean
+  requiresApproval: boolean
   isActive: boolean
 }
 
@@ -48,9 +54,11 @@ const DEFAULT_FORM: EventTypeFormState = {
   bufferAfterMinutes: 10,
   minNoticeMinutes: 60,
   maxDaysAhead: 60,
-  location: "オンライン",
+  locationType: "google_meet",
+  location: "",
   color: "#18181b",
   allowWeekends: false,
+  requiresApproval: false,
   isActive: true
 }
 
@@ -140,9 +148,11 @@ function AdminEventTypesPage() {
       bufferAfterMinutes: et.bufferAfterMinutes,
       minNoticeMinutes: et.minNoticeMinutes,
       maxDaysAhead: et.maxDaysAhead,
+      locationType: et.locationType,
       location: et.location,
       color: et.color,
       allowWeekends: et.allowWeekends,
+      requiresApproval: et.requiresApproval,
       isActive: et.isActive
     })
     setFormError(null)
@@ -243,6 +253,11 @@ function AdminEventTypesPage() {
                       >
                         {et.allowWeekends ? "土日可" : "平日限定"}
                       </span>
+                      {et.requiresApproval && (
+                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                          承認制
+                        </span>
+                      )}
                       {!et.isActive && (
                         <span className="rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-500">
                           非公開
@@ -252,6 +267,11 @@ function AdminEventTypesPage() {
                     <p className="mt-1 text-xs font-mono text-zinc-500">/book/{et.slug}</p>
                     {et.description && (
                       <p className="mt-1.5 line-clamp-2 text-sm text-zinc-600">{et.description}</p>
+                    )}
+                    {(et.locationType === "google_meet" || et.location) && (
+                      <div className="mt-2 flex items-center text-xs text-zinc-600">
+                        <LocationDisplay locationType={et.locationType} location={et.location} />
+                      </div>
                     )}
                     <p className="mt-2 text-xs text-zinc-400">
                       間隔: {et.slotIntervalMinutes}分 / バッファ: 前{et.bufferBeforeMinutes}分・後
@@ -394,14 +414,121 @@ function AdminEventTypesPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-700">場所 / 会議形式</label>
-                <input
-                  type="text"
-                  value={form.location}
-                  onChange={(e) => setForm((prev) => ({ ...prev, location: e.target.value }))}
-                  placeholder="オンライン（予約確定後にURLをご案内）"
-                  className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
-                />
+                <span className="block text-xs font-medium text-zinc-700">会議場所</span>
+                <div className="mt-1.5 grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        value: "google_meet",
+                        label: "Google Meet",
+                        icon: (active: boolean) => (
+                          <ServiceBrandIcon
+                            brand="google_meet"
+                            className="h-4 w-4"
+                            monochrome={active}
+                          />
+                        )
+                      },
+                      {
+                        value: "url",
+                        label: "URL",
+                        icon: (active: boolean) => (
+                          <Link2 className={`h-4 w-4 ${active ? "text-white" : "text-zinc-500"}`} />
+                        )
+                      },
+                      {
+                        value: "plain_text",
+                        label: "Plain Text",
+                        icon: (active: boolean) => (
+                          <MapPin className={`h-4 w-4 ${active ? "text-white" : "text-zinc-500"}`} />
+                        )
+                      }
+                    ] as const
+                  ).map((opt) => {
+                    const active = form.locationType === opt.value
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            locationType: opt.value,
+                            location:
+                              opt.value === "google_meet"
+                                ? ""
+                                : opt.value === "url" && !/^https?:\/\//i.test(prev.location.trim())
+                                  ? ""
+                                  : prev.location
+                          }))
+                        }
+                        className={`flex items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition ${
+                          active
+                            ? "border-zinc-900 bg-zinc-900 text-white"
+                            : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                        }`}
+                      >
+                        {opt.icon(active)}
+                        <span>{opt.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {form.locationType === "google_meet" && (
+                  <div className="mt-2 flex items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2.5 text-xs text-zinc-600">
+                    <ServiceBrandIcon brand="google_meet" className="mt-0.5 h-4 w-4" />
+                    <p>
+                      Google Calendar が書き込み先として連携されている場合、予約確定時に Google Meet
+                      の会議 URL が自動発行されます。
+                    </p>
+                  </div>
+                )}
+
+                {form.locationType === "url" && (
+                  <div className="mt-2">
+                    <input
+                      type="url"
+                      required
+                      value={form.location}
+                      onChange={(e) => setForm((prev) => ({ ...prev, location: e.target.value }))}
+                      placeholder="https://discord.gg/... / https://app.slack.com/..."
+                      className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                    />
+                    {(() => {
+                      const detected = detectUrlServiceBrand(form.location)
+                      if (detected) {
+                        const serviceLabel =
+                          detected === "discord"
+                            ? "Discord"
+                            : detected === "slack"
+                              ? "Slack"
+                              : "Google Meet"
+                        return (
+                          <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2 py-1 text-[11px] font-medium text-zinc-700">
+                            <ServiceBrandIcon brand={detected} className="h-3.5 w-3.5" />
+                            <span>{serviceLabel} としてロゴ付きで表示されます</span>
+                          </div>
+                        )
+                      }
+                      return (
+                        <p className="mt-1 text-[11px] text-zinc-500">
+                          Discord・Slack の URL を入力すると自動でサービスロゴが表示されます。
+                        </p>
+                      )
+                    })()}
+                  </div>
+                )}
+
+                {form.locationType === "plain_text" && (
+                  <input
+                    type="text"
+                    value={form.location}
+                    onChange={(e) => setForm((prev) => ({ ...prev, location: e.target.value }))}
+                    placeholder="渋谷オフィス / オンライン（予約確定後にURLをご案内）など"
+                    className="mt-2 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                  />
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -528,6 +655,40 @@ function AdminEventTypesPage() {
                     ※ 土日の時間帯は「受付時間」ページで設定されたルールに従います。
                   </p>
                 )}
+              </div>
+
+              <div>
+                <span className="block text-xs font-medium text-zinc-700">予約の確定方式</span>
+                <div className="mt-1.5 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, requiresApproval: false }))}
+                    className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
+                      !form.requiresApproval
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                    }`}
+                  >
+                    <p className="font-semibold">即時確定</p>
+                    <p className={`mt-0.5 ${!form.requiresApproval ? "text-zinc-300" : "text-zinc-500"}`}>
+                      申込と同時に予約が確定します
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, requiresApproval: true }))}
+                    className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
+                      form.requiresApproval
+                        ? "border-zinc-900 bg-zinc-900 text-white"
+                        : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
+                    }`}
+                  >
+                    <p className="font-semibold">承認制（Approved 待ち）</p>
+                    <p className={`mt-0.5 ${form.requiresApproval ? "text-zinc-300" : "text-zinc-500"}`}>
+                      管理画面で承認すると予約確定します
+                    </p>
+                  </button>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-1">

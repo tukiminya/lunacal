@@ -35,6 +35,8 @@ import {
   HostSettings,
   PublicEventTypeResponse,
   PublicProfileResponse,
+  RequestReschedulePayload,
+  RescheduleBookingPayload,
   SlotsResponse,
   UpdateEventTypePayload,
   UpdateGoogleAccountPayload,
@@ -96,6 +98,12 @@ const PublicGroup = HttpApiGroup.make("public")
     HttpApiEndpoint.post("cancelBooking", "/public/bookings/:uid/cancel", {
       params: { uid: Schema.String },
       payload: CancelBookingPayload,
+      success: BookingDetail,
+      error: [BadRequestError, NotFoundError, ConflictError, InternalError]
+    }),
+    HttpApiEndpoint.post("rescheduleBooking", "/public/bookings/:uid/reschedule", {
+      params: { uid: Schema.String },
+      payload: RescheduleBookingPayload,
       success: BookingDetail,
       error: [BadRequestError, NotFoundError, ConflictError, InternalError]
     })
@@ -170,6 +178,17 @@ const AdminGroup = HttpApiGroup.make("admin")
     HttpApiEndpoint.post("cancelBooking", "/admin/bookings/:id/cancel", {
       params: { id: Schema.String },
       payload: CancelBookingPayload,
+      success: BookingDetail,
+      error: [BadRequestError, NotFoundError, ConflictError, InternalError]
+    }),
+    HttpApiEndpoint.post("approveBooking", "/admin/bookings/:id/approve", {
+      params: { id: Schema.String },
+      success: BookingDetail,
+      error: [NotFoundError, ConflictError, InternalError]
+    }),
+    HttpApiEndpoint.post("requestRescheduleBooking", "/admin/bookings/:id/request-reschedule", {
+      params: { id: Schema.String },
+      payload: RequestReschedulePayload,
       success: BookingDetail,
       error: [BadRequestError, NotFoundError, ConflictError, InternalError]
     }),

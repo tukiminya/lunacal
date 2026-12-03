@@ -521,13 +521,14 @@ export const fetchAllGoogleBusyIntervals = (
 export const createGoogleEventForBooking = (
   booking: BookingDetail,
   manageUrl: string
-): Effect.Effect<void, never, WorkerEnv> =>
+): Effect.Effect<string | null, never, WorkerEnv> =>
   Effect.gen(function* () {
     const writeAccount = yield* dbGetWriteTargetGoogleAccount()
-    if (!writeAccount) return
+    if (!writeAccount) return null
 
     const accessToken = yield* getValidAccessToken(writeAccount)
     const calendarId = writeAccount.writeCalendarId || "primary"
+    const isGoogleMeet = booking.eventLocationType === "google_meet"
     const description = [
       `予約者: ${booking.attendeeName} (${booking.attendeeEmail})`,
       booking.notes ? `メモ:\n${booking.notes}` : "",
@@ -536,35 +537,60 @@ export const createGoogleEventForBooking = (
       .filter(Boolean)
       .join("\n\n")
 
+    const endpoint = new URL(
+      `${GOOGLE_CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events`
+    )
+    endpoint.searchParams.set("sendUpdates", "none")
+    if (isGoogleMeet) {
+      endpoint.searchParams.set("conferenceDataVersion", "1")
+    }
+
+    const body: Record<string, unknown> = {
+      summary: `${booking.eventTitle} — ${booking.attendeeName}`,
+      description,
+      location: booking.eventLocation || undefined,
+      start: { dateTime: booking.startAt },
+      end: { dateTime: booking.endAt },
+      attendees: [
+        {
+          email: booking.attendeeEmail,
+          displayName: booking.attendeeName
+        }
+      ]
+    }
+
+    if (isGoogleMeet) {
+      body.conferenceData = {
+        createRequest: {
+          requestId: booking.uid,
+          conferenceSolutionKey: { type: "hangoutsMeet" }
+        }
+      }
+    }
+
     const created = yield* Effect.tryPromise({
       try: async () => {
-        const res = await fetch(
-          `${GOOGLE_CALENDAR_API_BASE}/calendars/${encodeURIComponent(calendarId)}/events?sendUpdates=none`,
-          {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-              summary: `${booking.eventTitle} — ${booking.attendeeName}`,
-              description,
-              location: booking.eventLocation || undefined,
-              start: { dateTime: booking.startAt },
-              end: { dateTime: booking.endAt },
-              attendees: [
-                {
-                  email: booking.attendeeEmail,
-                  displayName: booking.attendeeName
-                }
-              ]
-            })
-          }
-        )
+        const res = await fetch(endpoint.toString(), {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(body)
+        })
         if (!res.ok) {
           throw new Error(`Google insert event failed (${res.status})`)
         }
-        return (await res.json()) as { readonly id?: string }
+        return (await res.json()) as {
+          readonly id?: string
+          readonly hangoutLink?: string
+          readonly conferenceData?: {
+            readonly entryPoints?: ReadonlyArray<{
+              readonly entryPointType?: string
+              readonly uri?: string
+            }>
+          }
+        }
       },
       catch: (err) =>
         new InternalError({
@@ -572,17 +598,29 @@ export const createGoogleEventForBooking = (
         })
     })
 
+    const meetUrl = isGoogleMeet
+      ? created.hangoutLink?.trim() ||
+        created.conferenceData?.entryPoints?.find((ep) => ep.entryPointType === "video")?.uri?.trim() ||
+        undefined
+      : undefined
+
     if (created.id) {
-      yield* dbSetBookingGoogleEvent(booking.id, {
-        googleAccountId: writeAccount.id,
-        googleCalendarId: calendarId,
-        googleEventId: created.id
-      })
+      yield* dbSetBookingGoogleEvent(
+        booking.id,
+        {
+          googleAccountId: writeAccount.id,
+          googleCalendarId: calendarId,
+          googleEventId: created.id
+        },
+        meetUrl
+      )
     }
+
+    return meetUrl ?? null
   }).pipe(
     Effect.catch((err) => {
       console.error("[lunacal] Failed to create Google Calendar event:", err.message)
-      return Effect.void
+      return Effect.succeed(null)
     })
   )
 

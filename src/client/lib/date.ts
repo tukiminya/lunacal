@@ -124,7 +124,9 @@ export function buildIcsContent(booking: BookingDetail): string {
     `DTSTART:${toIcsUtcStamp(booking.startAt)}`,
     `DTEND:${toIcsUtcStamp(booking.endAt)}`,
     `SUMMARY:${escapeIcsText(`${booking.eventTitle} (${booking.hostName} / ${booking.attendeeName})`)}`,
-    `LOCATION:${escapeIcsText(booking.eventLocation || "Online")}`,
+    `LOCATION:${escapeIcsText(
+      booking.eventLocation || (booking.eventLocationType === "google_meet" ? "Google Meet" : "Online")
+    )}`,
     `DESCRIPTION:${escapeIcsText(
       [
         `ホスト: ${booking.hostName}`,

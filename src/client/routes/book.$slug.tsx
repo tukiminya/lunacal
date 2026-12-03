@@ -9,11 +9,12 @@ import {
   Clock,
   Globe,
   Loader2,
-  MapPin
+  ShieldCheck
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import type { TimeSlot } from "../../shared/schemas.ts"
 import { HostAvatar } from "../components/HostAvatar.tsx"
+import { LocationDisplay } from "../components/LocationDisplay.tsx"
 import { Logo } from "../components/Logo.tsx"
 import { ApiClientError, runApi } from "../lib/api.ts"
 import {
@@ -277,10 +278,20 @@ function BookingSlugPage() {
                       {eventType.allowWeekends ? "休日も予約可（土日含む）" : "平日限定（月〜金）"}
                     </span>
                   </div>
-                  {eventType.location && (
+                  {eventType.requiresApproval && (
+                    <div className="flex items-center gap-2.5 text-indigo-700">
+                      <ShieldCheck className="h-4 w-4 shrink-0 text-indigo-500" />
+                      <span>承認制（ホストの承認後に確定）</span>
+                    </div>
+                  )}
+                  {(eventType.locationType === "google_meet" || eventType.location) && (
                     <div className="flex items-start gap-2.5">
-                      <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-zinc-400" />
-                      <span>{eventType.location}</span>
+                      <LocationDisplay
+                        locationType={eventType.locationType}
+                        location={eventType.location}
+                        iconClassName="h-4 w-4"
+                        className="gap-2.5"
+                      />
                     </div>
                   )}
                   {selectedSlot && (
@@ -329,7 +340,9 @@ function BookingSlugPage() {
                   <div>
                     <h2 className="text-base font-semibold text-zinc-900">予約者情報の入力</h2>
                     <p className="mt-0.5 text-xs text-zinc-500">
-                      必要事項をご入力のうえ予約を確定してください。
+                      {eventType.requiresApproval
+                        ? "必要事項をご入力のうえ予約を申し込んでください（ホストの承認後に確定します）。"
+                        : "必要事項をご入力のうえ予約を確定してください。"}
                     </p>
                   </div>
                   <button
@@ -428,7 +441,7 @@ function BookingSlugPage() {
                       {createBookingMutation.isPending && (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       )}
-                      予約を確定する
+                      {eventType.requiresApproval ? "予約を申し込む（承認待ち）" : "予約を確定する"}
                     </button>
                   </div>
                 </form>

@@ -6,12 +6,14 @@ import {
   dbCancelBooking,
   dbCreateBookingAtomic,
   dbGetBookingByUid,
+  dbGetEventTypeById,
   dbGetEventTypeBySlug,
   dbGetHostSettings,
   dbListAvailabilityRules,
   dbListConfirmedBookingIntervals,
   dbListDateOverrides,
-  dbListEventTypes
+  dbListEventTypes,
+  dbRescheduleBookingAtomic
 } from "../db/repository.ts"
 import {
   computeAvailableDatesForAttendeeMonth,
@@ -296,6 +298,7 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
         const endMs = startMs + eventType.durationMinutes * MINUTE_MS
         const blockedStartMs = startMs - eventType.bufferBeforeMinutes * MINUTE_MS
         const blockedEndMs = endMs + eventType.bufferAfterMinutes * MINUTE_MS
+        const initialStatus = eventType.requiresApproval ? "pending" : "confirmed"
 
         const created = yield* dbCreateBookingAtomic({
           eventType,
@@ -307,7 +310,8 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           startAt: new Date(startMs).toISOString(),
           endAt: new Date(endMs).toISOString(),
           blockedStartAt: new Date(blockedStartMs).toISOString(),
-          blockedEndAt: new Date(blockedEndMs).toISOString()
+          blockedEndAt: new Date(blockedEndMs).toISOString(),
+          status: initialStatus
         })
 
         if (!created) {
@@ -316,8 +320,14 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           })
         }
 
-        const origin = new URL(request.originalUrl).origin
-        yield* createGoogleEventForBooking(created, `${origin}/bookings/${created.uid}`)
+        if (initialStatus === "confirmed") {
+          const origin = new URL(request.originalUrl).origin
+          const meetUrl = yield* createGoogleEventForBooking(
+            created,
+            `${origin}/bookings/${created.uid}`
+          )
+          return meetUrl ? { ...created, eventLocation: meetUrl } : created
+        }
 
         return created
       })
@@ -366,6 +376,108 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           })
         }
         yield* deleteGoogleEventForBooking(existing.id)
+        return updated
+      })
+    )
+    .handle("rescheduleBooking", ({ params, payload, request }) =>
+      Effect.gen(function* () {
+        if (!isValidTimezone(payload.attendeeTimezone)) {
+          return yield* new BadRequestError({
+            message: "無効なタイムゾーンが指定されました。"
+          })
+        }
+
+        const startDate = new Date(payload.startAt)
+        if (Number.isNaN(startDate.getTime())) {
+          return yield* new BadRequestError({
+            message: "開始日時の形式が正しくありません。"
+          })
+        }
+
+        const host = yield* dbGetHostSettings()
+        const existing = yield* dbGetBookingByUid(params.uid, host)
+        if (!existing) {
+          return yield* new NotFoundError({
+            message: "指定された予約が見つかりません。"
+          })
+        }
+        if (existing.status !== "reschedule_requested") {
+          return yield* new ConflictError({
+            message: "この予約は現在日程変更を受け付けていません。"
+          })
+        }
+
+        const [eventType, rules, overrides] = yield* Effect.all([
+          dbGetEventTypeById(existing.eventTypeId),
+          dbListAvailabilityRules(),
+          dbListDateOverrides()
+        ])
+
+        if (!eventType) {
+          return yield* new NotFoundError({
+            message: "対象の予約メニューが見つかりません。"
+          })
+        }
+
+        const rangeStart = new Date(startDate.getTime() - DAY_MS)
+        const rangeEnd = new Date(startDate.getTime() + DAY_MS)
+        const [d1Bookings, googleBusy] = yield* Effect.all([
+          dbListConfirmedBookingIntervals(rangeStart.toISOString(), rangeEnd.toISOString()),
+          fetchAllGoogleBusyIntervals(rangeStart.toISOString(), rangeEnd.toISOString())
+        ])
+        const existingBookings = [...d1Bookings, ...googleBusy]
+
+        const bookable = isExactSlotBookable(
+          {
+            eventType,
+            hostTimezone: host.timezone,
+            rules,
+            overrides,
+            existingBookings,
+            now: new Date()
+          },
+          startDate
+        )
+
+        if (!bookable) {
+          return yield* new ConflictError({
+            message:
+              "選択された時間枠はすでに予約されているか、受付対象外です。別の時間枠をお選びください。"
+          })
+        }
+
+        const startMs = startDate.getTime()
+        const endMs = startMs + eventType.durationMinutes * MINUTE_MS
+        const blockedStartMs = startMs - eventType.bufferBeforeMinutes * MINUTE_MS
+        const blockedEndMs = endMs + eventType.bufferAfterMinutes * MINUTE_MS
+        const nextStatus = eventType.requiresApproval ? "pending" : "confirmed"
+
+        const updated = yield* dbRescheduleBookingAtomic({
+          id: existing.id,
+          host,
+          attendeeTimezone: payload.attendeeTimezone,
+          startAt: new Date(startMs).toISOString(),
+          endAt: new Date(endMs).toISOString(),
+          blockedStartAt: new Date(blockedStartMs).toISOString(),
+          blockedEndAt: new Date(blockedEndMs).toISOString(),
+          nextStatus
+        })
+
+        if (!updated) {
+          return yield* new ConflictError({
+            message: "直前に他の予約が入ったため日程変更できませんでした。別の時間枠をお選びください。"
+          })
+        }
+
+        if (nextStatus === "confirmed") {
+          const origin = new URL(request.originalUrl).origin
+          const meetUrl = yield* createGoogleEventForBooking(
+            updated,
+            `${origin}/bookings/${updated.uid}`
+          )
+          return meetUrl ? { ...updated, eventLocation: meetUrl } : updated
+        }
+
         return updated
       })
     )

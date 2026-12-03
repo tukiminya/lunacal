@@ -9,11 +9,13 @@ import type {
   AvailabilityRuleInput,
   BookingDetail,
   BookingFilter,
+  BookingStatus,
   DateOverride,
   EventType,
   GoogleCalendarAccount,
   GoogleCalendarItem,
   HostSettings,
+  LocationType,
   UpdateEventTypePayload,
   UpdateGoogleAccountPayload,
   UpdateHostSettingsPayload,
@@ -43,9 +45,11 @@ interface EventTypeRow {
   readonly buffer_after_minutes: number
   readonly min_notice_minutes: number
   readonly max_days_ahead: number
+  readonly location_type: LocationType
   readonly location: string
   readonly color: string
   readonly allow_weekends: number
+  readonly requires_approval: number
   readonly is_active: number
   readonly created_at: string
   readonly updated_at: string
@@ -71,8 +75,11 @@ interface BookingRow {
   readonly id: string
   readonly uid: string
   readonly event_type_id: string
+  readonly event_type_slug?: string | null
+  readonly event_requires_approval?: number | null
   readonly event_title: string
   readonly event_duration_minutes: number
+  readonly event_location_type: LocationType
   readonly event_location: string
   readonly attendee_name: string
   readonly attendee_email: string
@@ -82,9 +89,11 @@ interface BookingRow {
   readonly end_at: string
   readonly blocked_start_at: string
   readonly blocked_end_at: string
-  readonly status: "confirmed" | "cancelled"
+  readonly status: BookingStatus
   readonly cancel_reason: string | null
   readonly cancelled_by: "attendee" | "host" | null
+  readonly reschedule_reason: string | null
+  readonly approved_at: string | null
   readonly google_account_id: string | null
   readonly google_calendar_id: string | null
   readonly google_event_id: string | null
@@ -163,9 +172,11 @@ function mapEventType(row: EventTypeRow): EventType {
     bufferAfterMinutes: row.buffer_after_minutes,
     minNoticeMinutes: row.min_notice_minutes,
     maxDaysAhead: row.max_days_ahead,
+    locationType: row.location_type ?? "plain_text",
     location: row.location,
     color: row.color,
     allowWeekends: row.allow_weekends === 1,
+    requiresApproval: (row.requires_approval ?? 0) === 1,
     isActive: row.is_active === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -197,8 +208,11 @@ function mapBooking(row: BookingRow, host: HostSettings): BookingDetail {
     id: row.id,
     uid: row.uid,
     eventTypeId: row.event_type_id,
+    eventTypeSlug: row.event_type_slug ?? "",
+    eventRequiresApproval: (row.event_requires_approval ?? 0) === 1,
     eventTitle: row.event_title,
     eventDurationMinutes: row.event_duration_minutes,
+    eventLocationType: row.event_location_type ?? "plain_text",
     eventLocation: row.event_location,
     hostName: host.name,
     hostTimezone: host.timezone,
@@ -211,6 +225,8 @@ function mapBooking(row: BookingRow, host: HostSettings): BookingDetail {
     status: row.status,
     cancelReason: row.cancel_reason,
     cancelledBy: row.cancelled_by,
+    rescheduleReason: row.reschedule_reason ?? null,
+    approvedAt: row.approved_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   }
@@ -432,9 +448,11 @@ export const dbCreateEventType = (input: {
   readonly bufferAfterMinutes: number
   readonly minNoticeMinutes: number
   readonly maxDaysAhead: number
+  readonly locationType: LocationType
   readonly location: string
   readonly color: string
   readonly allowWeekends: boolean
+  readonly requiresApproval: boolean
   readonly isActive: boolean
 }): Effect.Effect<EventType, InternalError, WorkerEnv> =>
   withSql((sql) =>
@@ -447,14 +465,14 @@ export const dbCreateEventType = (input: {
           duration_minutes, slot_interval_minutes,
           buffer_before_minutes, buffer_after_minutes,
           min_notice_minutes, max_days_ahead,
-          location, color, allow_weekends, is_active,
+          location_type, location, color, allow_weekends, requires_approval, is_active,
           created_at, updated_at
         ) VALUES (
           ${id}, ${input.slug}, ${input.title}, ${input.description},
           ${input.durationMinutes}, ${input.slotIntervalMinutes},
           ${input.bufferBeforeMinutes}, ${input.bufferAfterMinutes},
           ${input.minNoticeMinutes}, ${input.maxDaysAhead},
-          ${input.location}, ${input.color}, ${input.allowWeekends ? 1 : 0}, ${input.isActive ? 1 : 0},
+          ${input.locationType}, ${input.location}, ${input.color}, ${input.allowWeekends ? 1 : 0}, ${input.requiresApproval ? 1 : 0}, ${input.isActive ? 1 : 0},
           ${nowIso}, ${nowIso}
         )
       `
@@ -479,9 +497,11 @@ export const dbUpdateEventType = (
       const bufferAfterMinutes = patch.bufferAfterMinutes ?? existing.bufferAfterMinutes
       const minNoticeMinutes = patch.minNoticeMinutes ?? existing.minNoticeMinutes
       const maxDaysAhead = patch.maxDaysAhead ?? existing.maxDaysAhead
+      const locationType = patch.locationType ?? existing.locationType
       const location = patch.location ?? existing.location
       const color = patch.color ?? existing.color
       const allowWeekends = patch.allowWeekends ?? existing.allowWeekends
+      const requiresApproval = patch.requiresApproval ?? existing.requiresApproval
       const isActive = patch.isActive ?? existing.isActive
 
       yield* sql`
@@ -495,9 +515,11 @@ export const dbUpdateEventType = (
           buffer_after_minutes = ${bufferAfterMinutes},
           min_notice_minutes = ${minNoticeMinutes},
           max_days_ahead = ${maxDaysAhead},
+          location_type = ${locationType},
           location = ${location},
           color = ${color},
           allow_weekends = ${allowWeekends ? 1 : 0},
+          requires_approval = ${requiresApproval ? 1 : 0},
           is_active = ${isActive ? 1 : 0},
           updated_at = ${nowIso}
         WHERE id = ${existing.id}
@@ -650,7 +672,7 @@ export const dbListConfirmedBookingIntervals = (
       }>`
         SELECT start_at, end_at, blocked_start_at, blocked_end_at
         FROM bookings
-        WHERE status = 'confirmed'
+        WHERE status IN ('confirmed', 'pending')
           AND blocked_start_at < ${rangeEndIso}
           AND blocked_end_at > ${rangeStartIso}
         ORDER BY start_at ASC
@@ -665,7 +687,7 @@ export const dbListConfirmedBookingIntervals = (
   )
 
 /**
- * Atomically inserts a booking only if no confirmed booking overlaps with it
+ * Atomically inserts a booking only if no confirmed or pending booking overlaps with it
  * (respecting both existing and new booking buffer windows).
  */
 export const dbCreateBookingAtomic = (input: {
@@ -679,32 +701,34 @@ export const dbCreateBookingAtomic = (input: {
   readonly endAt: string
   readonly blockedStartAt: string
   readonly blockedEndAt: string
+  readonly status: "pending" | "confirmed"
 }): Effect.Effect<BookingDetail | null, InternalError, WorkerEnv> =>
   withSql((sql) =>
     Effect.gen(function* () {
       const id = generateId("bkg")
       const uid = generateId("bk")
       const nowIso = new Date().toISOString()
+      const approvedAt = input.status === "confirmed" ? nowIso : null
 
       yield* sql`
         INSERT INTO bookings (
           id, uid, event_type_id,
-          event_title, event_duration_minutes, event_location,
+          event_title, event_duration_minutes, event_location_type, event_location,
           attendee_name, attendee_email, attendee_timezone, notes,
           start_at, end_at, blocked_start_at, blocked_end_at,
-          status, cancel_reason, cancelled_by,
+          status, cancel_reason, cancelled_by, reschedule_reason, approved_at,
           created_at, updated_at
         )
         SELECT
           ${id}, ${uid}, ${input.eventType.id},
-          ${input.eventType.title}, ${input.eventType.durationMinutes}, ${input.eventType.location},
+          ${input.eventType.title}, ${input.eventType.durationMinutes}, ${input.eventType.locationType}, ${input.eventType.location},
           ${input.attendeeName}, ${input.attendeeEmail}, ${input.attendeeTimezone}, ${input.notes},
           ${input.startAt}, ${input.endAt}, ${input.blockedStartAt}, ${input.blockedEndAt},
-          'confirmed', NULL, NULL,
+          ${input.status}, NULL, NULL, NULL, ${approvedAt},
           ${nowIso}, ${nowIso}
         WHERE NOT EXISTS (
           SELECT 1 FROM bookings
-          WHERE status = 'confirmed'
+          WHERE status IN ('confirmed', 'pending')
             AND (
               (blocked_start_at < ${input.endAt} AND blocked_end_at > ${input.startAt})
               OR (start_at < ${input.blockedEndAt} AND end_at > ${input.blockedStartAt})
@@ -713,7 +737,11 @@ export const dbCreateBookingAtomic = (input: {
       `
 
       const rows = yield* sql<BookingRow>`
-        SELECT * FROM bookings WHERE id = ${id} LIMIT 1
+        SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+        FROM bookings b
+        LEFT JOIN event_types et ON et.id = b.event_type_id
+        WHERE b.id = ${id}
+        LIMIT 1
       `
       if (rows.length === 0) {
         return null
@@ -724,17 +752,29 @@ export const dbCreateBookingAtomic = (input: {
 
 export const dbSetBookingGoogleEvent = (
   bookingId: string,
-  ref: BookingGoogleEventRef
+  ref: BookingGoogleEventRef,
+  meetingUrl?: string
 ): Effect.Effect<void, InternalError, WorkerEnv> =>
   withSql((sql) =>
     Effect.gen(function* () {
-      yield* sql`
-        UPDATE bookings SET
-          google_account_id = ${ref.googleAccountId},
-          google_calendar_id = ${ref.googleCalendarId},
-          google_event_id = ${ref.googleEventId}
-        WHERE id = ${bookingId}
-      `
+      if (meetingUrl) {
+        yield* sql`
+          UPDATE bookings SET
+            google_account_id = ${ref.googleAccountId},
+            google_calendar_id = ${ref.googleCalendarId},
+            google_event_id = ${ref.googleEventId},
+            event_location = ${meetingUrl}
+          WHERE id = ${bookingId}
+        `
+      } else {
+        yield* sql`
+          UPDATE bookings SET
+            google_account_id = ${ref.googleAccountId},
+            google_calendar_id = ${ref.googleCalendarId},
+            google_event_id = ${ref.googleEventId}
+          WHERE id = ${bookingId}
+        `
+      }
     })
   )
 
@@ -772,7 +812,11 @@ export const dbGetBookingByUid = (
   withSql((sql) =>
     Effect.gen(function* () {
       const rows = yield* sql<BookingRow>`
-        SELECT * FROM bookings WHERE uid = ${uid} LIMIT 1
+        SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+        FROM bookings b
+        LEFT JOIN event_types et ON et.id = b.event_type_id
+        WHERE b.uid = ${uid}
+        LIMIT 1
       `
       return rows[0] ? mapBooking(rows[0], host) : null
     })
@@ -785,7 +829,11 @@ export const dbGetBookingById = (
   withSql((sql) =>
     Effect.gen(function* () {
       const rows = yield* sql<BookingRow>`
-        SELECT * FROM bookings WHERE id = ${id} LIMIT 1
+        SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+        FROM bookings b
+        LEFT JOIN event_types et ON et.id = b.event_type_id
+        WHERE b.id = ${id}
+        LIMIT 1
       `
       return rows[0] ? mapBooking(rows[0], host) : null
     })
@@ -802,29 +850,55 @@ export const dbListBookings = (
       switch (filter) {
         case "upcoming":
           rows = yield* sql<BookingRow>`
-            SELECT * FROM bookings
-            WHERE status = 'confirmed' AND end_at >= ${nowIso}
-            ORDER BY start_at ASC
+            SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+            FROM bookings b
+            LEFT JOIN event_types et ON et.id = b.event_type_id
+            WHERE b.status IN ('confirmed', 'pending') AND b.end_at >= ${nowIso}
+            ORDER BY CASE WHEN b.status = 'pending' THEN 0 ELSE 1 END ASC, b.start_at ASC
+          `
+          break
+        case "pending":
+          rows = yield* sql<BookingRow>`
+            SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+            FROM bookings b
+            LEFT JOIN event_types et ON et.id = b.event_type_id
+            WHERE b.status = 'pending'
+            ORDER BY b.start_at ASC
+          `
+          break
+        case "reschedule_requested":
+          rows = yield* sql<BookingRow>`
+            SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+            FROM bookings b
+            LEFT JOIN event_types et ON et.id = b.event_type_id
+            WHERE b.status = 'reschedule_requested'
+            ORDER BY b.updated_at DESC
           `
           break
         case "past":
           rows = yield* sql<BookingRow>`
-            SELECT * FROM bookings
-            WHERE status = 'confirmed' AND end_at < ${nowIso}
-            ORDER BY start_at DESC
+            SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+            FROM bookings b
+            LEFT JOIN event_types et ON et.id = b.event_type_id
+            WHERE b.status = 'confirmed' AND b.end_at < ${nowIso}
+            ORDER BY b.start_at DESC
           `
           break
         case "cancelled":
           rows = yield* sql<BookingRow>`
-            SELECT * FROM bookings
-            WHERE status = 'cancelled'
-            ORDER BY updated_at DESC
+            SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+            FROM bookings b
+            LEFT JOIN event_types et ON et.id = b.event_type_id
+            WHERE b.status = 'cancelled'
+            ORDER BY b.updated_at DESC
           `
           break
         case "all":
           rows = yield* sql<BookingRow>`
-            SELECT * FROM bookings
-            ORDER BY start_at DESC
+            SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+            FROM bookings b
+            LEFT JOIN event_types et ON et.id = b.event_type_id
+            ORDER BY b.start_at DESC
           `
           break
       }
@@ -847,12 +921,126 @@ export const dbCancelBooking = (input: {
           cancel_reason = ${input.reason},
           cancelled_by = ${input.cancelledBy},
           updated_at = ${nowIso}
-        WHERE id = ${input.id} AND status = 'confirmed'
+        WHERE id = ${input.id} AND status IN ('pending', 'confirmed', 'reschedule_requested')
       `
       const rows = yield* sql<BookingRow>`
-        SELECT * FROM bookings WHERE id = ${input.id} LIMIT 1
+        SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+        FROM bookings b
+        LEFT JOIN event_types et ON et.id = b.event_type_id
+        WHERE b.id = ${input.id}
+        LIMIT 1
       `
       return rows[0] ? mapBooking(rows[0], input.host) : null
+    })
+  )
+
+export const dbApproveBooking = (
+  id: string,
+  host: HostSettings
+): Effect.Effect<BookingDetail | null, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const nowIso = new Date().toISOString()
+      yield* sql`
+        UPDATE bookings SET
+          status = 'confirmed',
+          approved_at = ${nowIso},
+          updated_at = ${nowIso}
+        WHERE id = ${id} AND status = 'pending'
+      `
+      const rows = yield* sql<BookingRow>`
+        SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+        FROM bookings b
+        LEFT JOIN event_types et ON et.id = b.event_type_id
+        WHERE b.id = ${id}
+        LIMIT 1
+      `
+      return rows[0] ? mapBooking(rows[0], host) : null
+    })
+  )
+
+export const dbRequestRescheduleBooking = (input: {
+  readonly id: string
+  readonly reason: string
+  readonly host: HostSettings
+}): Effect.Effect<BookingDetail | null, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const nowIso = new Date().toISOString()
+      const reason = input.reason || null
+      yield* sql`
+        UPDATE bookings SET
+          status = 'reschedule_requested',
+          reschedule_reason = ${reason},
+          google_account_id = NULL,
+          google_calendar_id = NULL,
+          google_event_id = NULL,
+          event_location = CASE WHEN event_location_type = 'google_meet' THEN '' ELSE event_location END,
+          updated_at = ${nowIso}
+        WHERE id = ${input.id} AND status IN ('pending', 'confirmed')
+      `
+      const rows = yield* sql<BookingRow>`
+        SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+        FROM bookings b
+        LEFT JOIN event_types et ON et.id = b.event_type_id
+        WHERE b.id = ${input.id}
+        LIMIT 1
+      `
+      return rows[0] ? mapBooking(rows[0], input.host) : null
+    })
+  )
+
+export const dbRescheduleBookingAtomic = (input: {
+  readonly id: string
+  readonly host: HostSettings
+  readonly attendeeTimezone: string
+  readonly startAt: string
+  readonly endAt: string
+  readonly blockedStartAt: string
+  readonly blockedEndAt: string
+  readonly nextStatus: "pending" | "confirmed"
+}): Effect.Effect<BookingDetail | null, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const nowIso = new Date().toISOString()
+      const approvedAt = input.nextStatus === "confirmed" ? nowIso : null
+
+      yield* sql`
+        UPDATE bookings SET
+          start_at = ${input.startAt},
+          end_at = ${input.endAt},
+          blocked_start_at = ${input.blockedStartAt},
+          blocked_end_at = ${input.blockedEndAt},
+          attendee_timezone = ${input.attendeeTimezone},
+          status = ${input.nextStatus},
+          reschedule_reason = NULL,
+          approved_at = ${approvedAt},
+          updated_at = ${nowIso}
+        WHERE id = ${input.id}
+          AND status = 'reschedule_requested'
+          AND NOT EXISTS (
+            SELECT 1 FROM bookings
+            WHERE id != ${input.id}
+              AND status IN ('confirmed', 'pending')
+              AND (
+                (blocked_start_at < ${input.endAt} AND blocked_end_at > ${input.startAt})
+                OR (start_at < ${input.blockedEndAt} AND end_at > ${input.blockedStartAt})
+              )
+          )
+      `
+
+      const rows = yield* sql<BookingRow>`
+        SELECT b.*, et.slug AS event_type_slug, et.requires_approval AS event_requires_approval
+        FROM bookings b
+        LEFT JOIN event_types et ON et.id = b.event_type_id
+        WHERE b.id = ${input.id}
+        LIMIT 1
+      `
+      const row = rows[0]
+      if (!row || row.status !== input.nextStatus || row.start_at !== input.startAt) {
+        return null
+      }
+      return mapBooking(row, input.host)
     })
   )
 

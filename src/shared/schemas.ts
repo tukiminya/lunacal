@@ -24,6 +24,9 @@ export const UpdateHostSettingsPayload = Schema.Struct({
 })
 export type UpdateHostSettingsPayload = typeof UpdateHostSettingsPayload.Type
 
+export const LocationType = Schema.Literals(["google_meet", "url", "plain_text"])
+export type LocationType = typeof LocationType.Type
+
 export const EventType = Schema.Struct({
   id: Schema.String,
   slug: Schema.String,
@@ -35,9 +38,11 @@ export const EventType = Schema.Struct({
   bufferAfterMinutes: Schema.Number,
   minNoticeMinutes: Schema.Number,
   maxDaysAhead: Schema.Number,
+  locationType: LocationType,
   location: Schema.String,
   color: Schema.String,
   allowWeekends: Schema.Boolean,
+  requiresApproval: Schema.Boolean,
   isActive: Schema.Boolean,
   createdAt: Schema.String,
   updatedAt: Schema.String
@@ -54,9 +59,11 @@ export const CreateEventTypePayload = Schema.Struct({
   bufferAfterMinutes: Schema.Number,
   minNoticeMinutes: Schema.Number,
   maxDaysAhead: Schema.Number,
+  locationType: LocationType,
   location: Schema.String,
   color: Schema.String,
   allowWeekends: Schema.Boolean,
+  requiresApproval: Schema.Boolean,
   isActive: Schema.Boolean
 })
 export type CreateEventTypePayload = typeof CreateEventTypePayload.Type
@@ -71,9 +78,11 @@ export const UpdateEventTypePayload = Schema.Struct({
   bufferAfterMinutes: Schema.optional(Schema.Number),
   minNoticeMinutes: Schema.optional(Schema.Number),
   maxDaysAhead: Schema.optional(Schema.Number),
+  locationType: Schema.optional(LocationType),
   location: Schema.optional(Schema.String),
   color: Schema.optional(Schema.String),
   allowWeekends: Schema.optional(Schema.Boolean),
+  requiresApproval: Schema.optional(Schema.Boolean),
   isActive: Schema.optional(Schema.Boolean)
 })
 export type UpdateEventTypePayload = typeof UpdateEventTypePayload.Type
@@ -153,7 +162,12 @@ export const SlotsResponse = Schema.Struct({
 })
 export type SlotsResponse = typeof SlotsResponse.Type
 
-export const BookingStatus = Schema.Literals(["confirmed", "cancelled"])
+export const BookingStatus = Schema.Literals([
+  "pending",
+  "confirmed",
+  "reschedule_requested",
+  "cancelled"
+])
 export type BookingStatus = typeof BookingStatus.Type
 
 export const CancelledBy = Schema.Literals(["attendee", "host"])
@@ -163,8 +177,11 @@ export const BookingDetail = Schema.Struct({
   id: Schema.String,
   uid: Schema.String,
   eventTypeId: Schema.String,
+  eventTypeSlug: Schema.String,
+  eventRequiresApproval: Schema.Boolean,
   eventTitle: Schema.String,
   eventDurationMinutes: Schema.Number,
+  eventLocationType: LocationType,
   eventLocation: Schema.String,
   hostName: Schema.String,
   hostTimezone: Schema.String,
@@ -177,6 +194,8 @@ export const BookingDetail = Schema.Struct({
   status: BookingStatus,
   cancelReason: Schema.NullOr(Schema.String),
   cancelledBy: Schema.NullOr(CancelledBy),
+  rescheduleReason: Schema.NullOr(Schema.String),
+  approvedAt: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   updatedAt: Schema.String
 })
@@ -197,7 +216,25 @@ export const CancelBookingPayload = Schema.Struct({
 })
 export type CancelBookingPayload = typeof CancelBookingPayload.Type
 
-export const BookingFilter = Schema.Literals(["upcoming", "past", "cancelled", "all"])
+export const RequestReschedulePayload = Schema.Struct({
+  reason: Schema.String
+})
+export type RequestReschedulePayload = typeof RequestReschedulePayload.Type
+
+export const RescheduleBookingPayload = Schema.Struct({
+  startAt: Schema.String,
+  attendeeTimezone: Schema.String
+})
+export type RescheduleBookingPayload = typeof RescheduleBookingPayload.Type
+
+export const BookingFilter = Schema.Literals([
+  "upcoming",
+  "pending",
+  "reschedule_requested",
+  "past",
+  "cancelled",
+  "all"
+])
 export type BookingFilter = typeof BookingFilter.Type
 
 export const AdminSession = Schema.Struct({

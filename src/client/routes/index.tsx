@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { ArrowRight, Clock, Globe, MapPin, Shield } from "lucide-react"
+import { ArrowRight, Clock, Globe, Shield } from "lucide-react"
 import { HostAvatar } from "../components/HostAvatar.tsx"
+import { LocationDisplay } from "../components/LocationDisplay.tsx"
 import { Logo } from "../components/Logo.tsx"
 import { runApi } from "../lib/api.ts"
 
@@ -116,16 +117,23 @@ function PublicHomePage() {
                         >
                           {et.allowWeekends ? "土日可" : "平日限定"}
                         </span>
+                        {et.requiresApproval && (
+                          <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                            承認制
+                          </span>
+                        )}
                       </div>
                       {et.description && (
                         <p className="mt-1.5 line-clamp-2 text-sm text-zinc-600">
                           {et.description}
                         </p>
                       )}
-                      {et.location && (
-                        <div className="mt-2.5 flex items-center gap-1.5 text-xs text-zinc-500">
-                          <MapPin className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">{et.location}</span>
+                      {(et.locationType === "google_meet" || et.location) && (
+                        <div className="mt-2.5 flex items-center text-xs text-zinc-500">
+                          <LocationDisplay
+                            locationType={et.locationType}
+                            location={et.location}
+                          />
                         </div>
                       )}
                     </div>
