@@ -52,6 +52,8 @@ function BookingSlugPage() {
   const [attendeeEmail, setAttendeeEmail] = useState("")
   const [notes, setNotes] = useState("")
   const [formError, setFormError] = useState<string | null>(null)
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0)
 
   const monthYm = formatYm(viewYear, viewMonth)
   const timezoneOptions = useMemo(() => getTimezoneOptions(timezone), [timezone])
@@ -189,7 +191,8 @@ function BookingSlugPage() {
             attendeeName,
             attendeeEmail,
             attendeeTimezone: timezone,
-            notes
+            notes,
+            turnstileToken: turnstileToken ?? undefined
           }
         })
       ),
@@ -199,6 +202,8 @@ function BookingSlugPage() {
       navigate({ to: "/bookings/$uid", params: { uid: booking.uid } })
     },
     onError: (err) => {
+      setTurnstileToken(null)
+      setTurnstileResetKey((k) => k + 1)
       if (err instanceof ApiClientError) {
         setFormError(err.message)
         if (err.tag === "ConflictError") {
@@ -262,6 +267,7 @@ function BookingSlugPage() {
   }
 
   const { host, eventType } = eventQuery.data
+  const turnstileSiteKey = import.meta.env.DEV ? null : eventQuery.data.turnstileSiteKey
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -273,6 +279,10 @@ function BookingSlugPage() {
     }
     if (!attendeeEmail.trim()) {
       setFormError("メールアドレスを入力してください。")
+      return
+    }
+    if (turnstileSiteKey && !turnstileToken) {
+      setFormError("ボット検証（Turnstile）を完了してください。")
       return
     }
     createBookingMutation.mutate()
@@ -426,11 +436,24 @@ function BookingSlugPage() {
                 attendeeEmail={attendeeEmail}
                 notes={notes}
                 isSubmitting={createBookingMutation.isPending}
+                turnstileSiteKey={turnstileSiteKey}
+                turnstileToken={turnstileToken}
+                turnstileResetKey={turnstileResetKey}
+                onTurnstileVerify={(token) => {
+                  setTurnstileToken(token)
+                  setFormError(null)
+                }}
+                onTurnstileExpire={() => setTurnstileToken(null)}
+                onTurnstileError={() => {
+                  setTurnstileToken(null)
+                  setFormError("ボット検証でエラーが発生しました。もう一度お試しください。")
+                }}
                 onChangeAttendeeName={setAttendeeName}
                 onChangeAttendeeEmail={setAttendeeEmail}
                 onChangeNotes={setNotes}
                 onBack={() => {
                   setSelectedSlot(null)
+                  setTurnstileToken(null)
                   setFormError(null)
                 }}
                 onSubmit={handleSubmit}
@@ -465,6 +488,7 @@ function BookingSlugPage() {
                   recommendedByStartAt={recommendedByStartAt}
                   onSelectSlot={(slot) => {
                     setFormError(null)
+                    setTurnstileToken(null)
                     setSelectedSlot(slot)
                   }}
                 />

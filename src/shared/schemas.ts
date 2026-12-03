@@ -171,7 +171,8 @@ export type PublicProfileResponse = typeof PublicProfileResponse.Type
 
 export const PublicEventTypeResponse = Schema.Struct({
   host: HostProfile,
-  eventType: EventType
+  eventType: EventType,
+  turnstileSiteKey: Schema.NullOr(Schema.String)
 })
 export type PublicEventTypeResponse = typeof PublicEventTypeResponse.Type
 
@@ -249,7 +250,8 @@ export const CreateBookingPayload = Schema.Struct({
   attendeeName: Schema.String,
   attendeeEmail: Schema.String,
   attendeeTimezone: Schema.String,
-  notes: Schema.String
+  notes: Schema.String,
+  turnstileToken: Schema.optional(Schema.String)
 })
 export type CreateBookingPayload = typeof CreateBookingPayload.Type
 

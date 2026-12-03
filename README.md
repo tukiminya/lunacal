@@ -15,6 +15,7 @@
 - **Cloudflare KV** (`OAUTH_KV`: Google OAuth 2.0 の一時的な `state` / PKCE `codeVerifier` 管理)
 - **Cloudflare R2 + Cloudflare Images Binding** (`AVATARS_BUCKET` / `IMAGES`: アイコン画像を 512×512 の AVIF へ圧縮し、圧縮後の画像のみ R2 に保存・配信)
 - **Cloudflare Workers AI** (`AI`: Google Calendar の前後予定からおすすめ予約時間帯を提示)
+- **Cloudflare Turnstile** (予約リクエスト・予約確定前のボット検証、ローカル `vite dev` では自動バイパス)
 - **Cloudflare Access** (`Cf-Access-Jwt-Assertion` / `CF_Authorization` JWT を JWKS で検証)
 - **Better Auth OAuth2 (`@better-auth/core/oauth2`)** (Google OAuth 2.0 + PKCE + トークンリフレッシュ)
 
@@ -34,7 +35,7 @@
 
 ## ローカル開発
 
-ローカル開発の管理者認証バイパスは Vite の `import.meta.env.DEV`（`vite dev` 時のみ `true`、本番ビルド `vite build` では静的に `false`）で自動判定されます。
+ローカル開発の管理者認証バイパスおよび Cloudflare Turnstile 検証バイパスは Vite の `import.meta.env.DEV`（`vite dev` 時のみ `true`、本番ビルド `vite build` では静的に `false`）で自動判定されます。
 
 ```bash
 # 1. 依存関係のインストール
@@ -82,7 +83,15 @@ pnpm build
      - `CF_ACCESS_AUD`: `<Application AUD Tag>`
      - `CF_ACCESS_ALLOWED_EMAILS` (任意): `admin@example.com`
 
-4. **Google Calendar OAuth 2.0 の設定**
+4. **Cloudflare Turnstile の設定（予約前ボット検証）**
+   - Cloudflare Dashboard → **Turnstile** でウィジェットを作成し、対象ドメインを登録します。
+   - `TURNSTILE_SITE_KEY` を `wrangler.jsonc` の `vars` に設定し、シークレットキーを登録します:
+     ```bash
+     pnpm wrangler secret put TURNSTILE_SECRET_KEY
+     ```
+   - ローカル開発 (`pnpm dev`) では自動的にバイパスされます。
+
+5. **Google Calendar OAuth 2.0 の設定**
    - Google Cloud Console で Google Calendar API を有効化し、OAuth 2.0 クライアント ID (Web アプリケーション) を作成します。
    - 承認済みリダイレクト URI に `https://<your-domain>/api/admin/google/callback`（ローカル用は `http://localhost:5173/api/admin/google/callback`）を追加します。
    - シークレットを登録します:
@@ -91,7 +100,7 @@ pnpm build
      pnpm wrangler secret put GOOGLE_CLIENT_SECRET
      ```
 
-5. **単一 Worker としてデプロイ**
+6. **単一 Worker としてデプロイ**
    ```bash
    pnpm deploy
    ```

@@ -3,6 +3,7 @@ import { HttpApiBuilder } from "effect/http-api"
 import { LunaCalApi } from "../../shared/api.ts"
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
 import { recommendSlotsWithAi } from "../ai/recommendSlots.ts"
+import { getPublicTurnstileSiteKey, verifyTurnstileToken } from "../auth/turnstile.ts"
 import {
   dbCancelBooking,
   dbCreateBookingAtomic,
@@ -62,6 +63,7 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
     )
     .handle("getEventType", ({ params }) =>
       Effect.gen(function* () {
+        const workerEnv = yield* WorkerEnv
         const [host, eventType] = yield* Effect.all([
           dbGetHostSettings(),
           dbGetEventTypeBySlug(params.slug, { activeOnly: true })
@@ -78,7 +80,8 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
             timezone: host.timezone,
             avatarUrl: host.avatarUrl
           },
-          eventType
+          eventType,
+          turnstileSiteKey: getPublicTurnstileSiteKey(workerEnv.get())
         }
       })
     )
@@ -219,6 +222,13 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
     )
     .handle("createBooking", ({ payload, request }) =>
       Effect.gen(function* () {
+        const workerEnv = yield* WorkerEnv
+        yield* verifyTurnstileToken({
+          env: workerEnv.get(),
+          token: payload.turnstileToken,
+          remoteIp: request.headers["cf-connecting-ip"]
+        })
+
         const attendeeName = payload.attendeeName.trim()
         const attendeeEmail = payload.attendeeEmail.trim()
         const notes = payload.notes.trim()

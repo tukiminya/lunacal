@@ -1,4 +1,5 @@
 import { AlertCircle, ArrowLeft, Loader2 } from "lucide-react"
+import { TurnstileWidget } from "./TurnstileWidget.tsx"
 
 interface BookingFormPanelProps {
   readonly requiresApproval: boolean
@@ -7,6 +8,12 @@ interface BookingFormPanelProps {
   readonly attendeeEmail: string
   readonly notes: string
   readonly isSubmitting: boolean
+  readonly turnstileSiteKey: string | null
+  readonly turnstileToken: string | null
+  readonly turnstileResetKey: number
+  readonly onTurnstileVerify: (token: string) => void
+  readonly onTurnstileExpire: () => void
+  readonly onTurnstileError: () => void
   readonly onChangeAttendeeName: (value: string) => void
   readonly onChangeAttendeeEmail: (value: string) => void
   readonly onChangeNotes: (value: string) => void
@@ -21,12 +28,20 @@ export function BookingFormPanel({
   attendeeEmail,
   notes,
   isSubmitting,
+  turnstileSiteKey,
+  turnstileToken,
+  turnstileResetKey,
+  onTurnstileVerify,
+  onTurnstileExpire,
+  onTurnstileError,
   onChangeAttendeeName,
   onChangeAttendeeEmail,
   onChangeNotes,
   onBack,
   onSubmit
 }: BookingFormPanelProps) {
+  const requiresTurnstile = Boolean(turnstileSiteKey)
+  const submitDisabled = isSubmitting || (requiresTurnstile && !turnstileToken)
   return (
     <section className="p-6 sm:p-8">
       <div className="mb-6 flex items-center justify-between">
@@ -103,6 +118,16 @@ export function BookingFormPanel({
           />
         </div>
 
+        {turnstileSiteKey && (
+          <TurnstileWidget
+            siteKey={turnstileSiteKey}
+            resetKey={turnstileResetKey}
+            onVerify={onTurnstileVerify}
+            onExpire={onTurnstileExpire}
+            onError={onTurnstileError}
+          />
+        )}
+
         <div className="flex items-center justify-end gap-3 pt-2">
           <button
             type="button"
@@ -113,7 +138,7 @@ export function BookingFormPanel({
           </button>
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={submitDisabled}
             className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
