@@ -31,9 +31,6 @@
   "images": {
     "binding": "IMAGES"
   },
-  "ai": {
-    "binding": "AI"
-  },
   "vars": {
     "CF_ACCESS_TEAM_DOMAIN": "",
     "CF_ACCESS_AUD": "",

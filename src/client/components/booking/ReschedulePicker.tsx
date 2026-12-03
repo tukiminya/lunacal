@@ -203,6 +203,7 @@ export function ReschedulePicker({ booking, onRescheduled }: ReschedulePickerPro
           onPrevMonth={handlePrevMonth}
           onNextMonth={handleNextMonth}
           availableDateSet={availableDateSet}
+          recommendedDates={datesQuery.data?.recommendedDates}
           selectedDate={selectedDate}
           todayYmd={todayYmd}
           onSelectDate={(ymd) => {

@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react"
 import { useMemo } from "react"
 import { formatMonthHeading, formatYmd } from "../../lib/date.ts"
+import { RecommendedCornerMark } from "./RecommendedCornerMark.tsx"
 
 const WEEKDAY_HEADERS = ["日", "月", "火", "水", "木", "金", "土"]
 
@@ -27,6 +28,7 @@ interface MonthCalendarGridProps {
   readonly onPrevMonth: () => void
   readonly onNextMonth: () => void
   readonly availableDateSet: ReadonlySet<string>
+  readonly recommendedDates?: ReadonlyArray<string>
   readonly selectedDate: string | null
   readonly todayYmd: string
   readonly onSelectDate: (ymd: string) => void
@@ -42,6 +44,7 @@ export function MonthCalendarGrid({
   onPrevMonth,
   onNextMonth,
   availableDateSet,
+  recommendedDates = [],
   selectedDate,
   todayYmd,
   onSelectDate,
@@ -50,6 +53,7 @@ export function MonthCalendarGrid({
   compact = false
 }: MonthCalendarGridProps) {
   const monthGrid = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth])
+  const recommendedDateSet = useMemo(() => new Set(recommendedDates), [recommendedDates])
 
   return (
     <div>
@@ -97,6 +101,7 @@ export function MonthCalendarGrid({
           const isAvailable = availableDateSet.has(ymd)
           const isSelected = selectedDate === ymd
           const isToday = ymd === todayYmd
+          const isRecommended = isAvailable && recommendedDateSet.has(ymd)
 
           return (
             <button
@@ -104,7 +109,7 @@ export function MonthCalendarGrid({
               type="button"
               disabled={!isAvailable}
               onClick={() => onSelectDate(ymd)}
-              className={`relative flex aspect-square items-center justify-center font-medium transition ${
+              className={`relative flex aspect-square items-center justify-center overflow-hidden font-medium transition ${
                 compact ? "rounded-lg text-xs" : "rounded-xl text-sm"
               } ${
                 isSelected
@@ -119,6 +124,13 @@ export function MonthCalendarGrid({
               }`}
             >
               <span>{dayNum}</span>
+              {isRecommended && (
+                <RecommendedCornerMark
+                  className={`pointer-events-none absolute top-0 right-0 ${
+                    compact ? "size-4" : "size-5"
+                  }`}
+                />
+              )}
               {isToday && (
                 <span
                   className={`absolute ${compact ? "bottom-1" : "bottom-1.5"} h-1 w-1 rounded-full ${
@@ -130,6 +142,15 @@ export function MonthCalendarGrid({
           )
         })}
       </div>
+
+      {!isLoading && recommendedDates.length > 0 && (
+        <p
+          className={`${compact ? "mt-2.5" : "mt-3"} flex items-center justify-center gap-1 text-[11px] text-zinc-500`}
+        >
+          <RecommendedCornerMark className="size-2.5 shrink-0" />
+          <span>：おすすめの日程</span>
+        </p>
+      )}
 
       {isLoading && (
         <div

@@ -180,7 +180,8 @@ export const AvailableDatesResponse = Schema.Struct({
   month: Schema.String,
   timezone: Schema.String,
   hostTimezone: Schema.String,
-  availableDates: Schema.Array(Schema.String)
+  availableDates: Schema.Array(Schema.String),
+  recommendedDates: Schema.Array(Schema.String)
 })
 export type AvailableDatesResponse = typeof AvailableDatesResponse.Type
 
@@ -191,18 +192,6 @@ export const SlotsResponse = Schema.Struct({
   slots: Schema.Array(TimeSlot)
 })
 export type SlotsResponse = typeof SlotsResponse.Type
-
-export const RecommendedSlot = Schema.Struct({
-  startAt: Schema.String,
-  reason: Schema.String
-})
-export type RecommendedSlot = typeof RecommendedSlot.Type
-
-export const RecommendedSlotsResponse = Schema.Struct({
-  enabled: Schema.Boolean,
-  recommendations: Schema.Array(RecommendedSlot)
-})
-export type RecommendedSlotsResponse = typeof RecommendedSlotsResponse.Type
 
 export const BookingStatus = Schema.Literals([
   "pending",

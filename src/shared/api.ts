@@ -37,7 +37,6 @@ import {
   HostSettings,
   PublicEventTypeResponse,
   PublicProfileResponse,
-  RecommendedSlotsResponse,
   RequestReschedulePayload,
   RescheduleBookingPayload,
   SlotsResponse,
@@ -89,16 +88,6 @@ const PublicGroup = HttpApiGroup.make("public")
         duration: Schema.optional(Schema.String)
       },
       success: SlotsResponse,
-      error: [BadRequestError, NotFoundError, InternalError]
-    }),
-    HttpApiEndpoint.get("getRecommendedSlots", "/public/event-types/:slug/recommended-slots", {
-      params: { slug: Schema.String },
-      query: {
-        date: Schema.String,
-        timezone: Schema.String,
-        duration: Schema.optional(Schema.String)
-      },
-      success: RecommendedSlotsResponse,
       error: [BadRequestError, NotFoundError, InternalError]
     }),
     HttpApiEndpoint.post("createBooking", "/public/bookings", {

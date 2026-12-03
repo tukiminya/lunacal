@@ -14,7 +14,6 @@
 - **Cloudflare D1** (予約・イベント・受付時間・Google カレンダー連携情報)
 - **Cloudflare KV** (`OAUTH_KV`: Google OAuth 2.0 の一時的な `state` / PKCE `codeVerifier` 管理)
 - **Cloudflare R2 + Cloudflare Images Binding** (`AVATARS_BUCKET` / `IMAGES`: アイコン画像を 512×512 の AVIF へ圧縮し、圧縮後の画像のみ R2 に保存・配信)
-- **Cloudflare Workers AI** (`AI`: Google Calendar の前後予定からおすすめ予約時間帯を提示)
 - **Cloudflare Turnstile** (予約リクエスト・予約確定前のボット検証、ローカル `vite dev` では自動バイパス)
 - **Cloudflare Access** (`Cf-Access-Jwt-Assertion` / `CF_Authorization` JWT を JWKS で検証)
 - **Better Auth OAuth2 (`@better-auth/core/oauth2`)** (Google OAuth 2.0 + PKCE + トークンリフレッシュ)
@@ -23,7 +22,7 @@
 
 ### 公開予約画面
 - `/` — プロフィール（アイコン・表示名・自己紹介）と公開中の予約メニュー一覧（平日限定 / 土日可・承認制バッジ・会議場所ロゴ付き）
-- `/book/$slug` — Cal.com 風 3 ペイン予約画面（月カレンダー、タイムゾーン切替、12h/24h 切替、Google Calendar 含むリアルタイム空き枠判定、予約フォーム、二重予約の原子チェック）
+- `/book/$slug` — Cal.com 風 3 ペイン予約画面（月カレンダー、タイムゾーン切替、12h/24h 切替、Google Calendar 含むリアルタイム空き枠判定、二乗和ベースのおすすめ日程・おすすめ時間帯レコメンド、Turnstile ボット検証、予約フォーム、二重予約の原子チェック）
 - `/bookings/$uid` — 予約確認・管理ページ（承認待ち/確定/リスケ依頼中の状態表示、`.ics` ダウンロード、URL コピー、ホストからのリスケ依頼に対する日時再選択、予約者セルフキャンセル・Google Calendar 予定削除連携）
 
 ### 管理画面 (`/admin`, Cloudflare Access 保護)

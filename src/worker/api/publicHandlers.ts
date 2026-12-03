@@ -2,7 +2,6 @@ import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { LunaCalApi } from "../../shared/api.ts"
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
-import { recommendSlotsWithAi } from "../ai/recommendSlots.ts"
 import { getPublicTurnstileSiteKey, verifyTurnstileToken } from "../auth/turnstile.ts"
 import {
   dbCancelBooking,
@@ -12,23 +11,18 @@ import {
   dbGetEventTypeBySlug,
   dbGetHostSettings,
   dbListAvailabilityRulesForSchedule,
-  dbListConfirmedBookingIntervals,
   dbListDateOverrides,
   dbListEventTypes,
   dbRescheduleBookingAtomic
 } from "../db/repository.ts"
 import {
-  computeAvailableDatesForAttendeeMonth,
+  computeAvailableDatesSummaryForAttendeeMonth,
   computeSlotsForAttendeeDate,
   isExactSlotBookable
 } from "../domain/slots.ts"
 import { isValidTimezone } from "../domain/timezone.ts"
 import { WorkerEnv } from "../env.ts"
-import {
-  createGoogleEventForBooking,
-  deleteGoogleEventForBooking,
-  fetchAllGoogleBusyIntervalsWithStatus
-} from "../google/calendar.ts"
+import { createGoogleEventForBooking, deleteGoogleEventForBooking } from "../google/calendar.ts"
 import {
   computeDayUtcRange,
   computeMonthUtcRange,
@@ -97,7 +91,7 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
         const { rangeStart, rangeEnd } = computeMonthUtcRange(parsedMonth, query.timezone)
         const existingBookings = yield* fetchCombinedBusyIntervals(rangeStart, rangeEnd)
 
-        const availableDates = computeAvailableDatesForAttendeeMonth(
+        const { availableDates, recommendedDates } = computeAvailableDatesSummaryForAttendeeMonth(
           {
             eventType: ctx.effectiveEventType,
             hostTimezone: ctx.host.timezone,
@@ -114,7 +108,8 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           month: query.month,
           timezone: query.timezone,
           hostTimezone: ctx.host.timezone,
-          availableDates
+          availableDates,
+          recommendedDates
         }
       })
     )
@@ -149,75 +144,6 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           hostTimezone: ctx.host.timezone,
           slots
         }
-      })
-    )
-    .handle("getRecommendedSlots", ({ params, query }) =>
-      Effect.gen(function* () {
-        const parsedDate = yield* parseDateOrFail(query.date)
-        const workerEnv = yield* WorkerEnv
-        const env = workerEnv.get()
-        if (!env.AI) {
-          return { enabled: false, recommendations: [] }
-        }
-
-        const ctx = yield* loadSlotContextForSlug({
-          slug: params.slug,
-          timezone: query.timezone,
-          rawDuration: query.duration
-        })
-
-        const { rangeStart, rangeEnd } = computeDayUtcRange(query.date, parsedDate, query.timezone)
-        const googleStatus = yield* fetchAllGoogleBusyIntervalsWithStatus(
-          rangeStart.toISOString(),
-          rangeEnd.toISOString()
-        )
-        if (!googleStatus.connected || googleStatus.busy.length === 0) {
-          return { enabled: false, recommendations: [] }
-        }
-
-        const d1Bookings = yield* dbListConfirmedBookingIntervals(
-          rangeStart.toISOString(),
-          rangeEnd.toISOString()
-        )
-        const now = new Date()
-
-        const unblockedSlots = computeSlotsForAttendeeDate(
-          {
-            eventType: ctx.effectiveEventType,
-            hostTimezone: ctx.host.timezone,
-            rules: ctx.rules,
-            overrides: ctx.overrides,
-            existingBookings: [],
-            now
-          },
-          query.date,
-          query.timezone
-        )
-
-        const availableSlots = computeSlotsForAttendeeDate(
-          {
-            eventType: ctx.effectiveEventType,
-            hostTimezone: ctx.host.timezone,
-            rules: ctx.rules,
-            overrides: ctx.overrides,
-            existingBookings: [...d1Bookings, ...googleStatus.busy],
-            now
-          },
-          query.date,
-          query.timezone
-        )
-
-        return yield* Effect.promise(() =>
-          recommendSlotsWithAi({
-            ai: env.AI,
-            googleCalendarConnected: googleStatus.connected,
-            googleBusyIntervals: googleStatus.busy,
-            unblockedSlots,
-            availableSlots,
-            hostTimezone: ctx.host.timezone,
-            durationMinutes: ctx.durationMinutes
-          })
-        )
       })
     )
     .handle("createBooking", ({ payload, request }) =>

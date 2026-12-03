@@ -1,3 +1,4 @@
+import { recommendDatesFromSlotsByDate } from "../../shared/recommend.ts"
 import type { TimeSlot } from "../../shared/schemas.ts"
 import {
   addDaysYmd,
@@ -236,13 +237,16 @@ export function computeSlotsForAttendeeDate(
   return computeSlotsForRange(input, rangeStartUtc, rangeEndUtc)
 }
 
-export function computeAvailableDatesForAttendeeMonth(
+export function computeAvailableDatesSummaryForAttendeeMonth(
   input: SlotComputationInput,
   monthYm: string,
   attendeeTimezone: string
-): ReadonlyArray<string> {
+): {
+  readonly availableDates: ReadonlyArray<string>
+  readonly recommendedDates: ReadonlyArray<string>
+} {
   const parsed = parseYm(monthYm)
-  if (!parsed) return []
+  if (!parsed) return { availableDates: [], recommendedDates: [] }
 
   const nextMonthYear = parsed.month === 12 ? parsed.year + 1 : parsed.year
   const nextMonth = parsed.month === 12 ? 1 : parsed.month + 1
@@ -251,12 +255,31 @@ export function computeAvailableDatesForAttendeeMonth(
   const rangeEndUtc = zonedWallTimeToUtc(nextMonthYear, nextMonth, 1, 0, 0, attendeeTimezone)
 
   const slots = computeSlotsForRange(input, rangeStartUtc, rangeEndUtc)
-  const dates = new Set<string>()
+  const slotsByDate = new Map<string, Array<TimeSlot>>()
   for (const slot of slots) {
     const parts = getDatePartsInTz(new Date(slot.startAt), attendeeTimezone)
-    dates.add(formatYmd(parts.year, parts.month, parts.day))
+    const ymd = formatYmd(parts.year, parts.month, parts.day)
+    const list = slotsByDate.get(ymd) ?? []
+    list.push(slot)
+    slotsByDate.set(ymd, list)
   }
-  return Array.from(dates).sort()
+
+  const availableDates = Array.from(slotsByDate.keys()).sort()
+  const recommendedDates = recommendDatesFromSlotsByDate(slotsByDate)
+
+  return {
+    availableDates,
+    recommendedDates
+  }
+}
+
+export function computeAvailableDatesForAttendeeMonth(
+  input: SlotComputationInput,
+  monthYm: string,
+  attendeeTimezone: string
+): ReadonlyArray<string> {
+  return computeAvailableDatesSummaryForAttendeeMonth(input, monthYm, attendeeTimezone)
+    .availableDates
 }
 
 export function isExactSlotBookable(

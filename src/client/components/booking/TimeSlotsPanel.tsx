@@ -1,11 +1,6 @@
-import { Sparkles } from "lucide-react"
 import type { TimeSlot } from "../../../shared/schemas.ts"
 import { formatTime, formatYmdLabel } from "../../lib/date.ts"
-
-export interface RecommendedSlotItem {
-  readonly slot: TimeSlot
-  readonly reason: string
-}
+import { RecommendedCornerMark } from "./RecommendedCornerMark.tsx"
 
 interface TimeSlotsPanelProps {
   readonly selectedDate: string | null
@@ -15,8 +10,7 @@ interface TimeSlotsPanelProps {
   readonly formError: string | null
   readonly isLoading: boolean
   readonly slots: ReadonlyArray<TimeSlot>
-  readonly recommendedSlotItems: ReadonlyArray<RecommendedSlotItem>
-  readonly recommendedByStartAt: ReadonlyMap<string, string>
+  readonly recommendedStartSet: ReadonlySet<string>
   readonly onSelectSlot: (slot: TimeSlot) => void
 }
 
@@ -28,8 +22,7 @@ export function TimeSlotsPanel({
   formError,
   isLoading,
   slots,
-  recommendedSlotItems,
-  recommendedByStartAt,
+  recommendedStartSet,
   onSelectSlot
 }: TimeSlotsPanelProps) {
   return (
@@ -82,49 +75,19 @@ export function TimeSlotsPanel({
         </div>
       ) : (
         <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
-          {recommendedSlotItems.length > 0 && (
-            <div className="mb-3 rounded-xl border border-amber-200/80 bg-amber-50/60 p-2.5">
-              <div className="mb-2 flex items-center gap-1 text-[11px] font-semibold text-amber-800">
-                <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                <span>おすすめの時間帯</span>
-              </div>
-              <div className="space-y-1.5">
-                {recommendedSlotItems.map(({ slot, reason }) => (
-                  <button
-                    key={`rec-${slot.startAt}`}
-                    type="button"
-                    onClick={() => onSelectSlot(slot)}
-                    className="group w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-left transition hover:border-zinc-900 hover:bg-zinc-900 hover:text-white"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold">
-                        {formatTime(slot.startAt, timezone, use24h)}
-                      </span>
-                      <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 group-hover:bg-white/20 group-hover:text-white">
-                        おすすめ
-                      </span>
-                    </div>
-                    <p className="mt-0.5 text-[11px] leading-snug text-zinc-500 group-hover:text-zinc-300">
-                      {reason}
-                    </p>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           {slots.map((slot) => {
-            const recReason = recommendedByStartAt.get(slot.startAt)
+            const isRecommended = recommendedStartSet.has(slot.startAt)
             return (
               <button
                 key={slot.startAt}
                 type="button"
-                title={recReason}
                 onClick={() => onSelectSlot(slot)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-sm font-medium text-zinc-900 transition hover:border-zinc-900 hover:bg-zinc-900 hover:text-white"
+                className="relative flex w-full items-center justify-center overflow-hidden rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-sm font-medium text-zinc-900 transition hover:border-zinc-900 hover:bg-zinc-900 hover:text-white"
               >
                 <span>{formatTime(slot.startAt, timezone, use24h)}</span>
-                {recReason && <Sparkles className="h-3.5 w-3.5 text-amber-500" />}
+                {isRecommended && (
+                  <RecommendedCornerMark className="pointer-events-none absolute top-0 right-0 size-4" />
+                )}
               </button>
             )
           })}

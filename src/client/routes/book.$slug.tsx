@@ -9,6 +9,7 @@ import {
   ShieldCheck
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
+import { recommendTimeSlots } from "../../shared/recommend.ts"
 import type { TimeSlot } from "../../shared/schemas.ts"
 import { BookingFormPanel } from "../components/booking/BookingFormPanel.tsx"
 import { MonthCalendarGrid } from "../components/booking/MonthCalendarGrid.tsx"
@@ -134,51 +135,15 @@ function BookingSlugPage() {
       )
   })
 
-  const recommendedQuery = useQuery({
-    queryKey: ["public", "recommended-slots", slug, selectedDate, timezone, activeDuration],
-    enabled: Boolean(
-      eventQuery.data &&
-        selectedDate &&
-        activeDuration !== null &&
-        (slotsQuery.data?.slots.length ?? 0) > 0
-    ),
-    staleTime: 60_000,
-    retry: false,
-    queryFn: () =>
-      runApi((client) =>
-        client.public.getRecommendedSlots({
-          params: { slug },
-          query: {
-            date: selectedDate!,
-            timezone,
-            duration: activeDuration !== null ? String(activeDuration) : undefined
-          }
+  const recommendedStartSet = useMemo(
+    () =>
+      new Set(
+        recommendTimeSlots(slotsQuery.data?.slots ?? [], {
+          timeZone: slotsQuery.data?.hostTimezone ?? eventQuery.data?.host.timezone
         })
-      )
-  })
-
-  const recommendedByStartAt = useMemo(() => {
-    const map = new Map<string, string>()
-    if (recommendedQuery.data?.enabled) {
-      for (const rec of recommendedQuery.data.recommendations) {
-        map.set(rec.startAt, rec.reason)
-      }
-    }
-    return map
-  }, [recommendedQuery.data])
-
-  const recommendedSlotItems = useMemo(() => {
-    if (!recommendedQuery.data?.enabled || !slotsQuery.data) return []
-    const byStart = new Map(slotsQuery.data.slots.map((s) => [s.startAt, s]))
-    const result: Array<{ readonly slot: TimeSlot; readonly reason: string }> = []
-    for (const rec of recommendedQuery.data.recommendations) {
-      const slot = byStart.get(rec.startAt)
-      if (slot) {
-        result.push({ slot, reason: rec.reason })
-      }
-    }
-    return result
-  }, [recommendedQuery.data, slotsQuery.data])
+      ),
+    [slotsQuery.data?.slots, slotsQuery.data?.hostTimezone, eventQuery.data?.host.timezone]
+  )
 
   const createBookingMutation = useMutation({
     mutationFn: () =>
@@ -468,6 +433,7 @@ function BookingSlugPage() {
                     onPrevMonth={handlePrevMonth}
                     onNextMonth={handleNextMonth}
                     availableDateSet={availableDateSet}
+                    recommendedDates={datesQuery.data?.recommendedDates}
                     selectedDate={selectedDate}
                     todayYmd={todayYmd}
                     onSelectDate={setSelectedDate}
@@ -484,8 +450,7 @@ function BookingSlugPage() {
                   formError={formError}
                   isLoading={slotsQuery.isLoading}
                   slots={slotsQuery.data?.slots ?? []}
-                  recommendedSlotItems={recommendedSlotItems}
-                  recommendedByStartAt={recommendedByStartAt}
+                  recommendedStartSet={recommendedStartSet}
                   onSelectSlot={(slot) => {
                     setFormError(null)
                     setTurnstileToken(null)
