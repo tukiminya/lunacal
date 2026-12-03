@@ -1,3 +1,5 @@
+![Lunacal header](./assets/lunacal.png)
+
 # Lunacal
 
 Cal.com のような予約受付サービスの MVP。単一の Cloudflare Worker 上で静的 SPA と API の両方を配信し、Cloudflare D1 / KV を利用して予約・複数アカウントの Google Calendar 連携を管理、管理画面を Cloudflare Access で保護します。
