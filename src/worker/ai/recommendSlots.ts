@@ -1,7 +1,7 @@
 import type { RecommendedSlot, RecommendedSlotsResponse, TimeSlot } from "../../shared/schemas.ts"
 import type { ExistingBookingInterval } from "../domain/slots.ts"
 
-export const WORKERS_AI_RECOMMENDATION_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8" as const
+export const WORKERS_AI_RECOMMENDATION_MODEL = "@cf/qwen/qwen3.8-27b" as const
 const MAX_RECOMMENDATIONS = 3
 const MAX_CANDIDATE_SLOTS_FOR_PROMPT = 32
 
