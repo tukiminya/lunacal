@@ -40,6 +40,7 @@ import {
 import {
   handleCreateEventType,
   handleDeleteEventType,
+  handleReorderEventTypes,
   handleUpdateEventType
 } from "./adminEventTypeHandlers.ts"
 import { DEFAULT_WEEKDAY_RULES, validateAvailabilityRules } from "./adminValidation.ts"
@@ -93,6 +94,7 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
     )
     .handle("listEventTypes", () => dbListEventTypes())
     .handle("createEventType", ({ payload }) => handleCreateEventType(payload))
+    .handle("reorderEventTypes", ({ payload }) => handleReorderEventTypes(payload))
     .handle("updateEventType", ({ params, payload }) => handleUpdateEventType(params.id, payload))
     .handle("deleteEventType", ({ params }) => handleDeleteEventType(params.id))
     .handle("getAvailability", () =>

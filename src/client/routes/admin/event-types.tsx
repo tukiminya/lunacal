@@ -15,6 +15,15 @@ export const Route = createFileRoute("/admin/event-types")({
   component: AdminEventTypesPage
 })
 
+function reorderList<T>(items: ReadonlyArray<T>, fromIndex: number, toIndex: number): Array<T> {
+  const next = [...items]
+  const [moved] = next.splice(fromIndex, 1)
+  if (moved !== undefined) {
+    next.splice(toIndex, 0, moved)
+  }
+  return next
+}
+
 function AdminEventTypesPage() {
   const queryClient = useQueryClient()
   const [modalOpen, setModalOpen] = useState(false)
@@ -24,6 +33,8 @@ function AdminEventTypesPage() {
   const [formError, setFormError] = useState<string | null>(null)
   const [pageError, setPageError] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dragOverId, setDragOverId] = useState<string | null>(null)
 
   const listQuery = useQuery({
     queryKey: ["admin", "event-types"],
@@ -72,6 +83,35 @@ function AdminEventTypesPage() {
     }
   })
 
+  const reorderMutation = useMutation({
+    mutationFn: (ordered: ReadonlyArray<EventType>) =>
+      runApi((client) =>
+        client.admin.reorderEventTypes({
+          payload: { ids: ordered.map((et) => et.id) }
+        })
+      ),
+    onMutate: async (ordered) => {
+      setPageError(null)
+      await queryClient.cancelQueries({ queryKey: ["admin", "event-types"] })
+      const previous = queryClient.getQueryData<ReadonlyArray<EventType>>(["admin", "event-types"])
+      queryClient.setQueryData(
+        ["admin", "event-types"],
+        ordered.map((et, idx) => ({ ...et, sortOrder: idx }))
+      )
+      return { previous }
+    },
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["admin", "event-types"], updated)
+      queryClient.invalidateQueries({ queryKey: ["public", "profile"] })
+    },
+    onError: (err, _vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(["admin", "event-types"], ctx.previous)
+      }
+      setPageError(err instanceof ApiClientError ? err.message : "並び替えの保存に失敗しました。")
+    }
+  })
+
   const deleteMutation = useMutation({
     mutationFn: (id: string) =>
       runApi((client) => client.admin.deleteEventType({ params: { id } })),
@@ -110,7 +150,6 @@ function AdminEventTypesPage() {
       maxDaysAhead: et.maxDaysAhead,
       locationType: et.locationType,
       location: et.location,
-      color: et.color,
       allowWeekends: et.allowWeekends,
       requiresApproval: et.requiresApproval,
       availabilityScheduleId: et.availabilityScheduleId,
@@ -131,6 +170,22 @@ function AdminEventTypesPage() {
     }
   }
 
+  const eventTypes = listQuery.data ?? []
+
+  const commitReorder = (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex < 0 ||
+      toIndex < 0 ||
+      fromIndex >= eventTypes.length ||
+      toIndex >= eventTypes.length ||
+      fromIndex === toIndex
+    ) {
+      return
+    }
+    const nextOrder = reorderList(eventTypes, fromIndex, toIndex)
+    reorderMutation.mutate(nextOrder)
+  }
+
   const isSaving = createMutation.isPending || updateMutation.isPending
 
   return (
@@ -139,7 +194,7 @@ function AdminEventTypesPage() {
         <div>
           <h1 className="text-xl font-bold tracking-tight text-zinc-900">予約メニュー</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            予約ページに公開するミーティング枠（所要時間・会議場所・受付条件）を管理します。
+            予約ページに公開するミーティング枠を管理します。ドラッグまたは上下ボタンで表示順を並び替えできます。
           </p>
         </div>
         <button
@@ -164,7 +219,7 @@ function AdminEventTypesPage() {
           <div className="flex items-center justify-center py-16">
             <Loader2 className="h-6 w-6 animate-spin text-zinc-400" />
           </div>
-        ) : (listQuery.data?.length ?? 0) === 0 ? (
+        ) : eventTypes.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center">
             <p className="text-sm font-medium text-zinc-700">予約メニューがまだありません</p>
             <button
@@ -178,12 +233,41 @@ function AdminEventTypesPage() {
           </div>
         ) : (
           <div className="space-y-3">
-            {listQuery.data!.map((et) => (
+            {eventTypes.map((et, index) => (
               <EventTypeCard
                 key={et.id}
                 eventType={et}
                 scheduleName={scheduleNameById.get(et.availabilityScheduleId) ?? "基本スケジュール"}
                 copied={copiedId === et.id}
+                canMoveUp={index > 0}
+                canMoveDown={index < eventTypes.length - 1}
+                isDragging={draggingId === et.id}
+                isDragOver={dragOverId === et.id && draggingId !== et.id}
+                isReordering={reorderMutation.isPending}
+                onMoveUp={() => commitReorder(index, index - 1)}
+                onMoveDown={() => commitReorder(index, index + 1)}
+                onDragStart={() => {
+                  setDraggingId(et.id)
+                  setDragOverId(null)
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  if (draggingId && draggingId !== et.id) {
+                    setDragOverId(et.id)
+                  }
+                }}
+                onDrop={() => {
+                  if (draggingId && draggingId !== et.id) {
+                    const fromIdx = eventTypes.findIndex((item) => item.id === draggingId)
+                    commitReorder(fromIdx, index)
+                  }
+                  setDraggingId(null)
+                  setDragOverId(null)
+                }}
+                onDragEnd={() => {
+                  setDraggingId(null)
+                  setDragOverId(null)
+                }}
                 onToggleActive={(isActive) =>
                   updateMutation.mutate({ id: et.id, payload: { isActive } })
                 }

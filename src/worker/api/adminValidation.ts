@@ -3,7 +3,6 @@ import type { AvailabilityRuleInput, LocationType } from "../../shared/schemas.t
 import { parseHm } from "../domain/timezone.ts"
 
 export const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-export const COLOR_REGEX = /^#[0-9a-fA-F]{6}$/
 
 export const DEFAULT_WEEKDAY_RULES: ReadonlyArray<AvailabilityRuleInput> = [
   { dayOfWeek: 1, startTime: "09:00", endTime: "18:00" },

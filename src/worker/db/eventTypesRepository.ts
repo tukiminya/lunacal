@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import type * as Statement from "effect/sql/Statement"
 import { parseDurationOptionsJson } from "../../shared/duration.ts"
 import type { InternalError } from "../../shared/errors.ts"
 import type { EventType, LocationType, UpdateEventTypePayload } from "../../shared/schemas.ts"
@@ -19,10 +20,10 @@ interface EventTypeRow {
   readonly max_days_ahead: number
   readonly location_type: LocationType
   readonly location: string
-  readonly color: string
   readonly allow_weekends: number
   readonly requires_approval: number
   readonly availability_schedule_id?: string | null
+  readonly sort_order?: number | null
   readonly is_active: number
   readonly created_at: string
   readonly updated_at: string
@@ -43,10 +44,10 @@ function mapEventType(row: EventTypeRow): EventType {
     maxDaysAhead: row.max_days_ahead,
     locationType: row.location_type ?? "plain_text",
     location: row.location,
-    color: row.color,
     allowWeekends: row.allow_weekends === 1,
     requiresApproval: (row.requires_approval ?? 0) === 1,
     availabilityScheduleId: row.availability_schedule_id || "sched_default",
+    sortOrder: row.sort_order ?? 0,
     isActive: row.is_active === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -62,11 +63,11 @@ export const dbListEventTypes = (options?: {
         ? yield* sql<EventTypeRow>`
             SELECT * FROM event_types
             WHERE is_active = 1
-            ORDER BY duration_minutes ASC, created_at ASC
+            ORDER BY sort_order ASC, created_at ASC
           `
         : yield* sql<EventTypeRow>`
             SELECT * FROM event_types
-            ORDER BY created_at ASC
+            ORDER BY sort_order ASC, created_at ASC
           `
       return rows.map(mapEventType)
     })
@@ -114,7 +115,6 @@ export const dbCreateEventType = (input: {
   readonly maxDaysAhead: number
   readonly locationType: LocationType
   readonly location: string
-  readonly color: string
   readonly allowWeekends: boolean
   readonly requiresApproval: boolean
   readonly availabilityScheduleId: string
@@ -125,21 +125,25 @@ export const dbCreateEventType = (input: {
       const id = generateId("evt")
       const nowIso = new Date().toISOString()
       const durationOptionsJson = JSON.stringify(input.durationOptions)
+      const maxOrderRows = yield* sql<{ readonly next_order: number }>`
+        SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM event_types
+      `
+      const nextSortOrder = maxOrderRows[0]?.next_order ?? 0
       yield* sql`
         INSERT INTO event_types (
           id, slug, title, description,
           duration_minutes, duration_options, slot_interval_minutes,
           buffer_before_minutes, buffer_after_minutes,
           min_notice_minutes, max_days_ahead,
-          location_type, location, color, allow_weekends, requires_approval, availability_schedule_id, is_active,
-          created_at, updated_at
+          location_type, location, allow_weekends, requires_approval, availability_schedule_id,
+          sort_order, is_active, created_at, updated_at
         ) VALUES (
           ${id}, ${input.slug}, ${input.title}, ${input.description},
           ${input.durationMinutes}, ${durationOptionsJson}, ${input.slotIntervalMinutes},
           ${input.bufferBeforeMinutes}, ${input.bufferAfterMinutes},
           ${input.minNoticeMinutes}, ${input.maxDaysAhead},
-          ${input.locationType}, ${input.location}, ${input.color}, ${input.allowWeekends ? 1 : 0}, ${input.requiresApproval ? 1 : 0}, ${input.availabilityScheduleId}, ${input.isActive ? 1 : 0},
-          ${nowIso}, ${nowIso}
+          ${input.locationType}, ${input.location}, ${input.allowWeekends ? 1 : 0}, ${input.requiresApproval ? 1 : 0}, ${input.availabilityScheduleId},
+          ${nextSortOrder}, ${input.isActive ? 1 : 0}, ${nowIso}, ${nowIso}
         )
       `
       const rows = yield* sql<EventTypeRow>`SELECT * FROM event_types WHERE id = ${id}`
@@ -167,7 +171,6 @@ export const dbUpdateEventType = (
       const maxDaysAhead = patch.maxDaysAhead ?? existing.maxDaysAhead
       const locationType = patch.locationType ?? existing.locationType
       const location = patch.location ?? existing.location
-      const color = patch.color ?? existing.color
       const allowWeekends = patch.allowWeekends ?? existing.allowWeekends
       const requiresApproval = patch.requiresApproval ?? existing.requiresApproval
       const availabilityScheduleId =
@@ -188,7 +191,6 @@ export const dbUpdateEventType = (
           max_days_ahead = ${maxDaysAhead},
           location_type = ${locationType},
           location = ${location},
-          color = ${color},
           allow_weekends = ${allowWeekends ? 1 : 0},
           requires_approval = ${requiresApproval ? 1 : 0},
           availability_schedule_id = ${availabilityScheduleId},
@@ -198,6 +200,30 @@ export const dbUpdateEventType = (
       `
       const rows = yield* sql<EventTypeRow>`SELECT * FROM event_types WHERE id = ${existing.id}`
       return mapEventType(rows[0]!)
+    })
+  )
+
+export const dbReorderEventTypes = (
+  orderedIds: ReadonlyArray<string>
+): Effect.Effect<ReadonlyArray<EventType>, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const nowIso = new Date().toISOString()
+      const statements: Array<Statement.Statement<unknown>> = orderedIds.map(
+        (id, index) => sql`
+          UPDATE event_types
+          SET sort_order = ${index}, updated_at = ${nowIso}
+          WHERE id = ${id}
+        `
+      )
+      if (statements.length > 0) {
+        yield* sql.batch(statements)
+      }
+      const rows = yield* sql<EventTypeRow>`
+        SELECT * FROM event_types
+        ORDER BY sort_order ASC, created_at ASC
+      `
+      return rows.map(mapEventType)
     })
   )
 

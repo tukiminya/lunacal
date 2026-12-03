@@ -96,11 +96,7 @@ function PublicHomePage() {
                     params={{ slug: et.slug }}
                     className="group relative flex items-center justify-between gap-4 overflow-hidden rounded-2xl border border-zinc-200/90 bg-white p-5 shadow-2xs transition hover:border-zinc-300 hover:shadow-sm"
                   >
-                    <div
-                      className="absolute inset-y-0 left-0 w-1"
-                      style={{ backgroundColor: et.color }}
-                    />
-                    <div className="min-w-0 pl-2">
+                    <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="text-base font-semibold text-zinc-900 group-hover:text-zinc-700">
                           {et.title}

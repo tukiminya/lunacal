@@ -270,8 +270,6 @@ function BookingSlugPage() {
         </div>
 
         <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xs">
-          <div className="h-1.5 w-full" style={{ backgroundColor: eventType.color }} />
-
           <div
             className={
               selectedSlot

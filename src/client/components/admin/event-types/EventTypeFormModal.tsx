@@ -8,7 +8,7 @@ import {
 import type { AvailabilityScheduleItem, EventType } from "../../../../shared/schemas.ts"
 import { EventTypeDurationField } from "./EventTypeDurationField.tsx"
 import { EventTypeLocationField } from "./EventTypeLocationField.tsx"
-import { COLOR_PRESETS, type EventTypeFormState, slugify } from "./types.ts"
+import { type EventTypeFormState, slugify } from "./types.ts"
 
 export function EventTypeFormModal({
   editing,
@@ -386,25 +386,7 @@ export function EventTypeFormModal({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-            <div>
-              <span className="block text-xs font-medium text-zinc-700">アクセントカラー</span>
-              <div className="mt-1.5 flex items-center gap-2">
-                {COLOR_PRESETS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setForm((prev) => ({ ...prev, color: c }))}
-                    className={`h-6 w-6 rounded-full transition ${
-                      form.color === c ? "ring-2 ring-zinc-900 ring-offset-2" : ""
-                    }`}
-                    style={{ backgroundColor: c }}
-                    aria-label={c}
-                  />
-                ))}
-              </div>
-            </div>
-
+          <div className="pt-1">
             <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium text-zinc-800">
               <input
                 type="checkbox"

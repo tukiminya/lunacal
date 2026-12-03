@@ -41,10 +41,10 @@ export const EventType = Schema.Struct({
   maxDaysAhead: Schema.Number,
   locationType: LocationType,
   location: Schema.String,
-  color: Schema.String,
   allowWeekends: Schema.Boolean,
   requiresApproval: Schema.Boolean,
   availabilityScheduleId: Schema.String,
+  sortOrder: Schema.Number,
   isActive: Schema.Boolean,
   createdAt: Schema.String,
   updatedAt: Schema.String
@@ -64,7 +64,6 @@ export const CreateEventTypePayload = Schema.Struct({
   maxDaysAhead: Schema.Number,
   locationType: LocationType,
   location: Schema.String,
-  color: Schema.String,
   allowWeekends: Schema.Boolean,
   requiresApproval: Schema.Boolean,
   availabilityScheduleId: Schema.optional(Schema.String),
@@ -85,13 +84,17 @@ export const UpdateEventTypePayload = Schema.Struct({
   maxDaysAhead: Schema.optional(Schema.Number),
   locationType: Schema.optional(LocationType),
   location: Schema.optional(Schema.String),
-  color: Schema.optional(Schema.String),
   allowWeekends: Schema.optional(Schema.Boolean),
   requiresApproval: Schema.optional(Schema.Boolean),
   availabilityScheduleId: Schema.optional(Schema.String),
   isActive: Schema.optional(Schema.Boolean)
 })
 export type UpdateEventTypePayload = typeof UpdateEventTypePayload.Type
+
+export const ReorderEventTypesPayload = Schema.Struct({
+  ids: Schema.Array(Schema.String)
+})
+export type ReorderEventTypesPayload = typeof ReorderEventTypesPayload.Type
 
 export const AvailabilityRule = Schema.Struct({
   id: Schema.String,

@@ -1,7 +1,11 @@
 import { Effect } from "effect"
 import { normalizeDurationOptions } from "../../shared/duration.ts"
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
-import type { CreateEventTypePayload, UpdateEventTypePayload } from "../../shared/schemas.ts"
+import type {
+  CreateEventTypePayload,
+  ReorderEventTypesPayload,
+  UpdateEventTypePayload
+} from "../../shared/schemas.ts"
 import {
   dbCountBookingsForEventType,
   dbCreateEventType,
@@ -10,10 +14,11 @@ import {
   dbGetDefaultAvailabilityScheduleId,
   dbGetEventTypeById,
   dbGetEventTypeBySlug,
+  dbListEventTypes,
+  dbReorderEventTypes,
   dbUpdateEventType
 } from "../db/repository.ts"
 import {
-  COLOR_REGEX,
   normalizeAndValidateLocation,
   SLUG_REGEX,
   validateEventTypeNumbers
@@ -25,7 +30,6 @@ export const handleCreateEventType = (payload: CreateEventTypePayload) =>
     const title = payload.title.trim()
     const description = payload.description.trim()
     const locationType = payload.locationType
-    const color = payload.color.trim() || "#18181b"
 
     if (!SLUG_REGEX.test(slug) || slug.length > 80) {
       return yield* new BadRequestError({
@@ -35,11 +39,6 @@ export const handleCreateEventType = (payload: CreateEventTypePayload) =>
     if (!title || title.length > 120) {
       return yield* new BadRequestError({
         message: "タイトルを1〜120文字で入力してください。"
-      })
-    }
-    if (!COLOR_REGEX.test(color)) {
-      return yield* new BadRequestError({
-        message: "カラーは #RRGGBB 形式で指定してください。"
       })
     }
 
@@ -96,7 +95,6 @@ export const handleCreateEventType = (payload: CreateEventTypePayload) =>
       maxDaysAhead: payload.maxDaysAhead,
       locationType,
       location: locResult.location,
-      color,
       allowWeekends: payload.allowWeekends,
       requiresApproval: payload.requiresApproval,
       availabilityScheduleId: schedule.id,
@@ -115,7 +113,6 @@ export const handleUpdateEventType = (id: string, payload: UpdateEventTypePayloa
 
     const nextSlug = payload.slug !== undefined ? payload.slug.trim().toLowerCase() : existing.slug
     const nextTitle = payload.title !== undefined ? payload.title.trim() : existing.title
-    const nextColor = payload.color !== undefined ? payload.color.trim() : existing.color
     const nextLocationType = payload.locationType ?? existing.locationType
     const rawLocation = payload.location !== undefined ? payload.location : existing.location
 
@@ -127,11 +124,6 @@ export const handleUpdateEventType = (id: string, payload: UpdateEventTypePayloa
     if (!nextTitle || nextTitle.length > 120) {
       return yield* new BadRequestError({
         message: "タイトルを1〜120文字で入力してください。"
-      })
-    }
-    if (!COLOR_REGEX.test(nextColor)) {
-      return yield* new BadRequestError({
-        message: "カラーは #RRGGBB 形式で指定してください。"
       })
     }
 
@@ -197,9 +189,36 @@ export const handleUpdateEventType = (id: string, payload: UpdateEventTypePayloa
       durationOptions: durationOptRes.options,
       locationType: nextLocationType,
       location: locResult.location,
-      availabilityScheduleId: nextScheduleId,
-      color: nextColor
+      availabilityScheduleId: nextScheduleId
     })
+  })
+
+export const handleReorderEventTypes = (payload: ReorderEventTypesPayload) =>
+  Effect.gen(function* () {
+    const existingList = yield* dbListEventTypes()
+    const existingIds = new Set(existingList.map((et) => et.id))
+    const seen = new Set<string>()
+    const normalizedIds: Array<string> = []
+
+    for (const rawId of payload.ids) {
+      const id = rawId.trim()
+      if (!id || seen.has(id) || !existingIds.has(id)) {
+        return yield* new BadRequestError({
+          message: "並び替え対象の予約メニュー ID が不正です。"
+        })
+      }
+      seen.add(id)
+      normalizedIds.push(id)
+    }
+
+    // Preserve any event types not included in payload at the end in their existing order
+    for (const et of existingList) {
+      if (!seen.has(et.id)) {
+        normalizedIds.push(et.id)
+      }
+    }
+
+    return yield* dbReorderEventTypes(normalizedIds)
   })
 
 export const handleDeleteEventType = (id: string) =>

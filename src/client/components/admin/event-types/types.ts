@@ -1,6 +1,5 @@
 import type { LocationType } from "../../../../shared/schemas.ts"
 
-export const COLOR_PRESETS = ["#18181b", "#2563eb", "#059669", "#7c3aed", "#ea580c", "#db2777"]
 export const DURATION_PRESETS = [15, 30, 45, 60, 90, 120] as const
 
 export interface EventTypeFormState {
@@ -16,7 +15,6 @@ export interface EventTypeFormState {
   maxDaysAhead: number
   locationType: LocationType
   location: string
-  color: string
   allowWeekends: boolean
   requiresApproval: boolean
   availabilityScheduleId: string
@@ -36,7 +34,6 @@ export const DEFAULT_EVENT_TYPE_FORM: EventTypeFormState = {
   maxDaysAhead: 60,
   locationType: "google_meet",
   location: "",
-  color: "#18181b",
   allowWeekends: false,
   requiresApproval: false,
   availabilityScheduleId: "sched_default",

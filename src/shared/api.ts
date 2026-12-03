@@ -37,6 +37,7 @@ import {
   HostSettings,
   PublicEventTypeResponse,
   PublicProfileResponse,
+  ReorderEventTypesPayload,
   RequestReschedulePayload,
   RescheduleBookingPayload,
   SlotsResponse,
@@ -140,6 +141,11 @@ const AdminGroup = HttpApiGroup.make("admin")
       payload: CreateEventTypePayload,
       success: EventType.pipe(HttpApiSchema.status(201)),
       error: [BadRequestError, ConflictError, InternalError]
+    }),
+    HttpApiEndpoint.put("reorderEventTypes", "/admin/event-types/reorder", {
+      payload: ReorderEventTypesPayload,
+      success: Schema.Array(EventType),
+      error: [BadRequestError, InternalError]
     }),
     HttpApiEndpoint.patch("updateEventType", "/admin/event-types/:id", {
       params: { id: Schema.String },
