@@ -1,6 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
-import { AlertCircle, Check, Globe, Loader2, Plus, Save, Trash2 } from "lucide-react"
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  Globe,
+  Loader2,
+  Plus,
+  Save,
+  Trash2,
+  X
+} from "lucide-react"
 import { useEffect, useState } from "react"
 import type { AvailabilityRuleInput } from "../../../shared/schemas.ts"
 import { ApiClientError, runApi } from "../../lib/api.ts"
@@ -9,15 +19,23 @@ export const Route = createFileRoute("/admin/availability")({
   component: AdminAvailabilityPage
 })
 
-const DAYS: ReadonlyArray<{ readonly dow: number; readonly label: string }> = [
-  { dow: 0, label: "日曜日" },
-  { dow: 1, label: "月曜日" },
-  { dow: 2, label: "火曜日" },
-  { dow: 3, label: "水曜日" },
-  { dow: 4, label: "木曜日" },
-  { dow: 5, label: "金曜日" },
-  { dow: 6, label: "土曜日" }
+const DAYS: ReadonlyArray<{
+  readonly dow: number
+  readonly label: string
+  readonly short: string
+}> = [
+  { dow: 0, label: "日曜日", short: "日" },
+  { dow: 1, label: "月曜日", short: "月" },
+  { dow: 2, label: "火曜日", short: "火" },
+  { dow: 3, label: "水曜日", short: "水" },
+  { dow: 4, label: "木曜日", short: "木" },
+  { dow: 5, label: "金曜日", short: "金" },
+  { dow: 6, label: "土曜日", short: "土" }
 ]
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6] as const
+const WEEKDAYS = [1, 2, 3, 4, 5] as const
+const WEEKENDS = [0, 6] as const
 
 interface TimeRange {
   startTime: string
@@ -34,12 +52,32 @@ function buildWeeklyMap(rules: ReadonlyArray<AvailabilityRuleInput>): WeeklyMap 
   return map
 }
 
+function cloneRanges(ranges: ReadonlyArray<TimeRange>): Array<TimeRange> {
+  return ranges.map((r) => ({ startTime: r.startTime, endTime: r.endTime }))
+}
+
+function formatDayNames(days: ReadonlyArray<number>): string {
+  const ordered = DAYS.filter((d) => days.includes(d.dow)).map((d) => d.short)
+  return ordered.join("・")
+}
+
 function AdminAvailabilityPage() {
   const queryClient = useQueryClient()
 
   const [weekly, setWeekly] = useState<WeeklyMap>(() => buildWeeklyMap([]))
   const [rulesSaved, setRulesSaved] = useState(false)
   const [rulesError, setRulesError] = useState<string | null>(null)
+  const [bulkNotice, setBulkNotice] = useState<string | null>(null)
+
+  // Bulk apply panel state
+  const [bulkRanges, setBulkRanges] = useState<Array<TimeRange>>([
+    { startTime: "09:00", endTime: "18:00" }
+  ])
+  const [bulkTargetDays, setBulkTargetDays] = useState<Array<number>>([...WEEKDAYS])
+
+  // Per-day copy popover state
+  const [copySourceDow, setCopySourceDow] = useState<number | null>(null)
+  const [copyTargetDays, setCopyTargetDays] = useState<Array<number>>([])
 
   const [overrideDate, setOverrideDate] = useState("")
   const [overrideUnavailable, setOverrideUnavailable] = useState(true)
@@ -69,6 +107,7 @@ function AdminAvailabilityPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["admin", "availability"] })
       setRulesError(null)
+      setBulkNotice(null)
       setRulesSaved(true)
       setTimeout(() => setRulesSaved(false), 2000)
     },
@@ -138,6 +177,109 @@ function AdminAvailabilityPage() {
     }))
   }
 
+  const toggleBulkTargetDay = (dow: number) => {
+    setBulkTargetDays((prev) =>
+      prev.includes(dow) ? prev.filter((d) => d !== dow) : [...prev, dow]
+    )
+  }
+
+  const updateBulkRange = (idx: number, field: "startTime" | "endTime", value: string) => {
+    setBulkRanges((prev) => {
+      const next = [...prev]
+      next[idx] = { ...next[idx]!, [field]: value }
+      return next
+    })
+  }
+
+  const addBulkRange = () => {
+    setBulkRanges((prev) => [...prev, { startTime: "13:00", endTime: "18:00" }])
+  }
+
+  const removeBulkRange = (idx: number) => {
+    setBulkRanges((prev) => prev.filter((_, i) => i !== idx))
+  }
+
+  const handleBulkApply = () => {
+    setRulesError(null)
+    if (bulkTargetDays.length === 0) {
+      setRulesError("一括適用する曜日を1つ以上選択してください。")
+      return
+    }
+    for (const r of bulkRanges) {
+      if (!r.startTime || !r.endTime || r.endTime <= r.startTime) {
+        setRulesError(
+          `一括適用の時間帯 (${r.startTime} - ${r.endTime}) が不正です。開始時刻は終了時刻より前にしてください。`
+        )
+        return
+      }
+    }
+    setWeekly((prev) => {
+      const next = { ...prev }
+      for (const dow of bulkTargetDays) {
+        next[dow] = cloneRanges(bulkRanges)
+      }
+      return next
+    })
+    setBulkNotice(
+      `${formatDayNames(bulkTargetDays)} に一括適用しました。右上の「変更を保存」で確定してください。`
+    )
+  }
+
+  const handleBulkDisable = () => {
+    setRulesError(null)
+    if (bulkTargetDays.length === 0) {
+      setRulesError("対象とする曜日を1つ以上選択してください。")
+      return
+    }
+    setWeekly((prev) => {
+      const next = { ...prev }
+      for (const dow of bulkTargetDays) {
+        next[dow] = []
+      }
+      return next
+    })
+    setBulkNotice(
+      `${formatDayNames(bulkTargetDays)} を受付なしに設定しました。右上の「変更を保存」で確定してください。`
+    )
+  }
+
+  const openCopyPopover = (sourceDow: number) => {
+    if (copySourceDow === sourceDow) {
+      setCopySourceDow(null)
+      return
+    }
+    setCopySourceDow(sourceDow)
+    setCopyTargetDays(WEEKDAYS.filter((d) => d !== sourceDow))
+  }
+
+  const toggleCopyTargetDay = (dow: number) => {
+    setCopyTargetDays((prev) =>
+      prev.includes(dow) ? prev.filter((d) => d !== dow) : [...prev, dow]
+    )
+  }
+
+  const handleCopyApply = (sourceDow: number) => {
+    setRulesError(null)
+    const targets = copyTargetDays.filter((d) => d !== sourceDow)
+    if (targets.length === 0) {
+      setCopySourceDow(null)
+      return
+    }
+    const sourceRanges = weekly[sourceDow] ?? []
+    setWeekly((prev) => {
+      const next = { ...prev }
+      for (const dow of targets) {
+        next[dow] = cloneRanges(sourceRanges)
+      }
+      return next
+    })
+    const sourceLabel = DAYS.find((d) => d.dow === sourceDow)?.label ?? ""
+    setBulkNotice(
+      `${sourceLabel}の時間帯を ${formatDayNames(targets)} にコピーしました。右上の「変更を保存」で確定してください。`
+    )
+    setCopySourceDow(null)
+  }
+
   const handleSaveRules = () => {
     setRulesError(null)
     const flat: Array<AvailabilityRuleInput> = []
@@ -177,7 +319,8 @@ function AdminAvailabilityPage() {
         <h1 className="text-xl font-bold tracking-tight text-zinc-900">受付時間</h1>
         <p className="mt-1 flex items-center gap-1.5 text-sm text-zinc-500">
           <Globe className="h-3.5 w-3.5" />
-          基準タイムゾーン: <span className="font-medium text-zinc-700">{availQuery.data?.timezone}</span>
+          基準タイムゾーン:{" "}
+          <span className="font-medium text-zinc-700">{availQuery.data?.timezone}</span>
         </p>
       </div>
 
@@ -187,7 +330,7 @@ function AdminAvailabilityPage() {
           <div>
             <h2 className="text-base font-semibold text-zinc-900">曜日ごとの基本受付時間</h2>
             <p className="mt-0.5 text-xs text-zinc-500">
-              曜日ごとに複数の時間帯（午前・午後など）を設定できます。
+              曜日ごとに複数の時間帯を設定したり、選択した曜日へ一括適用できます。
             </p>
           </div>
           <button
@@ -207,6 +350,129 @@ function AdminAvailabilityPage() {
           </button>
         </div>
 
+        {/* Bulk Apply Bar */}
+        <div className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50/70 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold text-zinc-800">一括適用</h3>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setBulkTargetDays([...ALL_DAYS])}
+                className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100"
+              >
+                全曜日
+              </button>
+              <button
+                type="button"
+                onClick={() => setBulkTargetDays([...WEEKDAYS])}
+                className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100"
+              >
+                平日（月〜金）
+              </button>
+              <button
+                type="button"
+                onClick={() => setBulkTargetDays([...WEEKENDS])}
+                className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100"
+              >
+                土日
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            {DAYS.map((day) => {
+              const selected = bulkTargetDays.includes(day.dow)
+              return (
+                <button
+                  key={day.dow}
+                  type="button"
+                  onClick={() => toggleBulkTargetDay(day.dow)}
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg border text-xs font-medium transition ${
+                    selected
+                      ? "border-zinc-900 bg-zinc-900 text-white"
+                      : "border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-100"
+                  }`}
+                >
+                  {day.short}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="mt-3 space-y-2">
+            {bulkRanges.map((range, idx) => (
+              <div key={idx} className="flex flex-wrap items-center gap-2">
+                <input
+                  type="time"
+                  value={range.startTime}
+                  onChange={(e) => updateBulkRange(idx, "startTime", e.target.value)}
+                  className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-zinc-900"
+                />
+                <span className="text-zinc-400">–</span>
+                <input
+                  type="time"
+                  value={range.endTime}
+                  onChange={(e) => updateBulkRange(idx, "endTime", e.target.value)}
+                  className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-zinc-900"
+                />
+                {idx === 0 ? (
+                  <button
+                    type="button"
+                    onClick={addBulkRange}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-100"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    時間帯追加
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => removeBulkRange(idx)}
+                    className="rounded-lg p-1.5 text-zinc-400 hover:bg-rose-50 hover:text-rose-600"
+                    title="この時間帯を削除"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={bulkTargetDays.length === 0}
+              onClick={handleBulkApply}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <Check className="h-3.5 w-3.5" />
+              選択した曜日に適用
+            </button>
+            <button
+              type="button"
+              disabled={bulkTargetDays.length === 0}
+              onClick={handleBulkDisable}
+              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              受付なしにする
+            </button>
+          </div>
+        </div>
+
+        {bulkNotice && (
+          <div className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
+            <span>{bulkNotice}</span>
+            <button
+              type="button"
+              onClick={() => setBulkNotice(null)}
+              className="rounded p-0.5 text-amber-600 hover:bg-amber-100"
+              aria-label="閉じる"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
         {rulesError && (
           <div className="mt-4 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
             <AlertCircle className="h-4 w-4 shrink-0" />
@@ -218,6 +484,8 @@ function AdminAvailabilityPage() {
           {DAYS.map((day) => {
             const ranges = weekly[day.dow] ?? []
             const enabled = ranges.length > 0
+            const isCopyOpen = copySourceDow === day.dow
+
             return (
               <div
                 key={day.dow}
@@ -253,15 +521,30 @@ function AdminAvailabilityPage() {
                           className="rounded-lg border border-zinc-300 px-2.5 py-1.5 text-sm outline-none focus:border-zinc-900"
                         />
                         {idx === 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => addRange(day.dow)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
-                            title="時間帯を追加"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            追加
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => addRange(day.dow)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-2.5 py-1.5 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
+                              title="時間帯を追加"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              追加
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openCopyPopover(day.dow)}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                                isCopyOpen
+                                  ? "border-zinc-900 bg-zinc-900 text-white"
+                                  : "border-zinc-200 text-zinc-600 hover:bg-zinc-50"
+                              }`}
+                              title="他の曜日にコピー"
+                            >
+                              <Copy className="h-3.5 w-3.5" />
+                              他の曜日へコピー
+                            </button>
+                          </>
                         ) : (
                           <button
                             type="button"
@@ -274,6 +557,91 @@ function AdminAvailabilityPage() {
                         )}
                       </div>
                     ))}
+
+                    {isCopyOpen && (
+                      <div className="mt-2 rounded-xl border border-zinc-200 bg-zinc-50 p-3.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-zinc-800">
+                            {day.label}の時間帯をコピーする曜日
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCopyTargetDays(ALL_DAYS.filter((d) => d !== day.dow))
+                              }
+                              className="rounded border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100"
+                            >
+                              全曜日
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCopyTargetDays(WEEKDAYS.filter((d) => d !== day.dow))
+                              }
+                              className="rounded border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100"
+                            >
+                              平日
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCopyTargetDays(WEEKENDS.filter((d) => d !== day.dow))
+                              }
+                              className="rounded border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 hover:bg-zinc-100"
+                            >
+                              土日
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="mt-2.5 flex flex-wrap gap-2">
+                          {DAYS.map((target) => {
+                            const isSelf = target.dow === day.dow
+                            const checked = isSelf || copyTargetDays.includes(target.dow)
+                            return (
+                              <label
+                                key={target.dow}
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs ${
+                                  isSelf
+                                    ? "cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400"
+                                    : checked
+                                      ? "cursor-pointer border-zinc-900 bg-zinc-900 text-white"
+                                      : "cursor-pointer border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  disabled={isSelf}
+                                  checked={checked}
+                                  onChange={() => toggleCopyTargetDay(target.dow)}
+                                  className="sr-only"
+                                />
+                                <span>{target.short}</span>
+                              </label>
+                            )
+                          })}
+                        </div>
+
+                        <div className="mt-3 flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setCopySourceDow(null)}
+                            className="rounded-lg px-2.5 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-200/70"
+                          >
+                            キャンセル
+                          </button>
+                          <button
+                            type="button"
+                            disabled={copyTargetDays.filter((d) => d !== day.dow).length === 0}
+                            onClick={() => handleCopyApply(day.dow)}
+                            className="rounded-lg bg-zinc-900 px-3 py-1 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40"
+                          >
+                            適用する
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
