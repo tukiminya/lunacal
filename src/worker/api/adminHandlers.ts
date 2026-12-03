@@ -94,19 +94,12 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunacalApi, "admin", (hand
     .handle("updateSettings", ({ payload }) =>
       Effect.gen(function* () {
         const name = payload.name.trim()
-        const brandName = payload.brandName.trim()
         const bio = payload.bio.trim()
-        const email = payload.email.trim()
         const timezone = payload.timezone.trim()
 
         if (!name || name.length > 100) {
           return yield* new BadRequestError({
-            message: "ホスト名を1〜100文字で入力してください。"
-          })
-        }
-        if (!brandName || brandName.length > 100) {
-          return yield* new BadRequestError({
-            message: "サービス名を1〜100文字で入力してください。"
+            message: "表示名を1〜100文字で入力してください。"
           })
         }
         if (bio.length > 1000) {
@@ -122,9 +115,7 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunacalApi, "admin", (hand
 
         return yield* dbUpdateHostSettings({
           name,
-          brandName,
           bio,
-          email,
           timezone
         })
       })

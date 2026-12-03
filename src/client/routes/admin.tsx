@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link, Outlet, useRouterState } from "@tanstack/react-router"
 import {
-  Calendar,
   CalendarClock,
   CalendarSync,
   Clock,
@@ -13,6 +12,7 @@ import {
   ShieldAlert,
   ShieldCheck
 } from "lucide-react"
+import { Logo } from "../components/Logo.tsx"
 import { ApiClientError, runApi } from "../lib/api.ts"
 
 export const Route = createFileRoute("/admin")({
@@ -99,11 +99,15 @@ function AdminLayout() {
       {/* Sidebar */}
       <aside className="border-b border-zinc-200 bg-white lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-b-0">
         <div className="flex items-center justify-between px-5 py-4 lg:border-b lg:border-zinc-100">
-          <Link to="/admin" className="flex items-center gap-2 text-sm font-bold text-zinc-900">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white">
-              <Calendar className="h-4 w-4" />
+          <Link
+            to="/admin"
+            className="flex items-center gap-2 transition hover:opacity-80"
+            aria-label="LunaCal Admin"
+          >
+            <Logo className="h-5 w-auto" />
+            <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-600">
+              Admin
             </span>
-            <span>Lunacal Admin</span>
           </Link>
           <Link
             to="/"

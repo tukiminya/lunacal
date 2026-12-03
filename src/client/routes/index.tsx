@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
-import { ArrowRight, Calendar, Clock, Globe, MapPin, Shield } from "lucide-react"
+import { ArrowRight, Clock, Globe, MapPin, Shield } from "lucide-react"
+import { Logo } from "../components/Logo.tsx"
 import { runApi } from "../lib/api.ts"
 
 export const Route = createFileRoute("/")({
@@ -25,11 +26,8 @@ function PublicHomePage() {
     <div className="min-h-screen bg-zinc-50">
       <header className="border-b border-zinc-200/80 bg-white/80 backdrop-blur-sm">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3.5 sm:px-6">
-          <Link to="/" className="flex items-center gap-2 text-sm font-semibold text-zinc-900">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-zinc-900 text-white">
-              <Calendar className="h-4 w-4" />
-            </span>
-            <span>{data?.host.brandName || "Lunacal"}</span>
+          <Link to="/" className="flex items-center transition hover:opacity-80" aria-label="LunaCal">
+            <Logo className="h-5 w-auto" />
           </Link>
           <Link
             to="/admin"
@@ -78,7 +76,7 @@ function PublicHomePage() {
               )}
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white px-3 py-1 text-xs text-zinc-500">
                 <Globe className="h-3.5 w-3.5" />
-                <span>ホストのタイムゾーン: {data.host.timezone}</span>
+                <span>タイムゾーン: {data.host.timezone}</span>
               </div>
             </div>
 

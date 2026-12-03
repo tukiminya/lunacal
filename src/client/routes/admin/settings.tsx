@@ -13,9 +13,7 @@ function AdminSettingsPage() {
   const queryClient = useQueryClient()
 
   const [name, setName] = useState("")
-  const [brandName, setBrandName] = useState("")
   const [bio, setBio] = useState("")
-  const [email, setEmail] = useState("")
   const [timezone, setTimezone] = useState("Asia/Tokyo")
   const [saved, setSaved] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -28,9 +26,7 @@ function AdminSettingsPage() {
   useEffect(() => {
     if (settingsQuery.data) {
       setName(settingsQuery.data.name)
-      setBrandName(settingsQuery.data.brandName)
       setBio(settingsQuery.data.bio)
-      setEmail(settingsQuery.data.email)
       setTimezone(settingsQuery.data.timezone)
     }
   }, [settingsQuery.data])
@@ -41,7 +37,7 @@ function AdminSettingsPage() {
     mutationFn: () =>
       runApi((client) =>
         client.admin.updateSettings({
-          payload: { name, brandName, bio, email, timezone }
+          payload: { name, bio, timezone }
         })
       ),
     onSuccess: (updated) => {
@@ -74,7 +70,7 @@ function AdminSettingsPage() {
   return (
     <div className="max-w-2xl">
       <div>
-        <h1 className="text-xl font-bold tracking-tight text-zinc-900">ホスト設定</h1>
+        <h1 className="text-xl font-bold tracking-tight text-zinc-900">プロフィール設定</h1>
         <p className="mt-1 text-sm text-zinc-500">
           公開予約ページに表示されるプロフィール情報と基準タイムゾーンを設定します。
         </p>
@@ -93,7 +89,7 @@ function AdminSettingsPage() {
 
         <div>
           <label htmlFor="host-name" className="block text-sm font-medium text-zinc-800">
-            ホスト表示名 *
+            表示名 *
           </label>
           <input
             id="host-name"
@@ -101,20 +97,6 @@ function AdminSettingsPage() {
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-zinc-300 px-3.5 py-2 text-sm outline-none focus:border-zinc-900"
-          />
-        </div>
-
-        <div>
-          <label htmlFor="brand-name" className="block text-sm font-medium text-zinc-800">
-            サービス / ブランド名 *
-          </label>
-          <input
-            id="brand-name"
-            type="text"
-            required
-            value={brandName}
-            onChange={(e) => setBrandName(e.target.value)}
             className="mt-1.5 w-full rounded-lg border border-zinc-300 px-3.5 py-2 text-sm outline-none focus:border-zinc-900"
           />
         </div>
@@ -133,21 +115,8 @@ function AdminSettingsPage() {
         </div>
 
         <div>
-          <label htmlFor="host-email" className="block text-sm font-medium text-zinc-800">
-            連絡先メールアドレス
-          </label>
-          <input
-            id="host-email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1.5 w-full rounded-lg border border-zinc-300 px-3.5 py-2 text-sm outline-none focus:border-zinc-900"
-          />
-        </div>
-
-        <div>
           <label htmlFor="host-tz" className="block text-sm font-medium text-zinc-800">
-            ホストの基準タイムゾーン *
+            基準タイムゾーン *
           </label>
           <select
             id="host-tz"

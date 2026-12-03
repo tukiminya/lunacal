@@ -15,6 +15,7 @@ import {
   XCircle
 } from "lucide-react"
 import { useState } from "react"
+import { Logo } from "../components/Logo.tsx"
 import { ApiClientError, runApi } from "../lib/api.ts"
 import { downloadIcsFile, formatDateLong, formatTimeRange } from "../lib/date.ts"
 
@@ -96,6 +97,11 @@ function BookingConfirmationPage() {
   return (
     <div className="min-h-screen bg-zinc-50 px-4 py-12 sm:px-6">
       <div className="mx-auto max-w-lg">
+        <div className="mb-6 flex justify-center">
+          <Link to="/" aria-label="LunaCal" className="transition hover:opacity-80">
+            <Logo className="h-6 w-auto" />
+          </Link>
+        </div>
         <div className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xs">
           <div className="border-b border-zinc-100 px-6 py-8 text-center">
             {isCancelled ? (

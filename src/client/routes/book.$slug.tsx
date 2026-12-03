@@ -13,6 +13,7 @@ import {
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import type { TimeSlot } from "../../shared/schemas.ts"
+import { Logo } from "../components/Logo.tsx"
 import { ApiClientError, runApi } from "../lib/api.ts"
 import {
   formatDateLong,
@@ -225,13 +226,16 @@ function BookingSlugPage() {
   return (
     <div className="min-h-screen bg-zinc-50 px-4 py-8 sm:px-6 sm:py-12">
       <div className="mx-auto max-w-5xl">
-        <div className="mb-5">
+        <div className="mb-5 flex items-center justify-between">
           <Link
             to="/"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-500 transition hover:text-zinc-900"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            {host.brandName} の予約メニュー一覧へ戻る
+            予約メニュー一覧へ戻る
+          </Link>
+          <Link to="/" aria-label="LunaCal" className="transition hover:opacity-80">
+            <Logo className="h-5 w-auto" />
           </Link>
         </div>
 

@@ -25,9 +25,7 @@ import { WorkerEnv } from "../env.ts"
 interface HostSettingsRow {
   readonly id: number
   readonly name: string
-  readonly brand_name: string
   readonly bio: string
-  readonly email: string
   readonly timezone: string
   readonly updated_at: string
 }
@@ -144,9 +142,7 @@ export interface BookingGoogleEventRef {
 function mapHostSettings(row: HostSettingsRow): HostSettings {
   return {
     name: row.name,
-    brandName: row.brand_name,
     bio: row.bio,
-    email: row.email,
     timezone: row.timezone,
     updatedAt: row.updated_at
   }
@@ -297,7 +293,7 @@ export const dbGetHostSettings = (): Effect.Effect<HostSettings, InternalError, 
   withSql((sql) =>
     Effect.gen(function* () {
       const rows = yield* sql<HostSettingsRow>`
-        SELECT id, name, brand_name, bio, email, timezone, updated_at
+        SELECT id, name, bio, timezone, updated_at
         FROM host_settings
         WHERE id = 1
       `
@@ -306,11 +302,11 @@ export const dbGetHostSettings = (): Effect.Effect<HostSettings, InternalError, 
       }
       const nowIso = new Date().toISOString()
       yield* sql`
-        INSERT OR IGNORE INTO host_settings (id, name, brand_name, bio, email, timezone, updated_at)
-        VALUES (1, 'Lunacal Host', 'Lunacal', '', '', 'Asia/Tokyo', ${nowIso})
+        INSERT OR IGNORE INTO host_settings (id, name, bio, timezone, updated_at)
+        VALUES (1, 'Owner', '', 'Asia/Tokyo', ${nowIso})
       `
       const inserted = yield* sql<HostSettingsRow>`
-        SELECT id, name, brand_name, bio, email, timezone, updated_at
+        SELECT id, name, bio, timezone, updated_at
         FROM host_settings
         WHERE id = 1
       `
@@ -325,18 +321,16 @@ export const dbUpdateHostSettings = (
     Effect.gen(function* () {
       const nowIso = new Date().toISOString()
       yield* sql`
-        INSERT INTO host_settings (id, name, brand_name, bio, email, timezone, updated_at)
-        VALUES (1, ${payload.name}, ${payload.brandName}, ${payload.bio}, ${payload.email}, ${payload.timezone}, ${nowIso})
+        INSERT INTO host_settings (id, name, bio, timezone, updated_at)
+        VALUES (1, ${payload.name}, ${payload.bio}, ${payload.timezone}, ${nowIso})
         ON CONFLICT(id) DO UPDATE SET
           name = excluded.name,
-          brand_name = excluded.brand_name,
           bio = excluded.bio,
-          email = excluded.email,
           timezone = excluded.timezone,
           updated_at = excluded.updated_at
       `
       const rows = yield* sql<HostSettingsRow>`
-        SELECT id, name, brand_name, bio, email, timezone, updated_at
+        SELECT id, name, bio, timezone, updated_at
         FROM host_settings
         WHERE id = 1
       `

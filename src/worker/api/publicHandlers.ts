@@ -46,7 +46,6 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunacalApi, "public", (ha
         return {
           host: {
             name: host.name,
-            brandName: host.brandName,
             bio: host.bio,
             timezone: host.timezone
           },
@@ -68,7 +67,6 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunacalApi, "public", (ha
         return {
           host: {
             name: host.name,
-            brandName: host.brandName,
             bio: host.bio,
             timezone: host.timezone
           },

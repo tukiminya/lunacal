@@ -2,7 +2,6 @@ import { Schema } from "effect"
 
 export const HostProfile = Schema.Struct({
   name: Schema.String,
-  brandName: Schema.String,
   bio: Schema.String,
   timezone: Schema.String
 })
@@ -10,9 +9,7 @@ export type HostProfile = typeof HostProfile.Type
 
 export const HostSettings = Schema.Struct({
   name: Schema.String,
-  brandName: Schema.String,
   bio: Schema.String,
-  email: Schema.String,
   timezone: Schema.String,
   updatedAt: Schema.String
 })
@@ -20,9 +17,7 @@ export type HostSettings = typeof HostSettings.Type
 
 export const UpdateHostSettingsPayload = Schema.Struct({
   name: Schema.String,
-  brandName: Schema.String,
   bio: Schema.String,
-  email: Schema.String,
   timezone: Schema.String
 })
 export type UpdateHostSettingsPayload = typeof UpdateHostSettingsPayload.Type
