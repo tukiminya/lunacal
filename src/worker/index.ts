@@ -1,9 +1,8 @@
 import { env as workerEnvBindings } from "cloudflare:workers"
 import { createApiWebHandler } from "./app.ts"
 import { handleAvatarRequest } from "./avatar.ts"
-import type { Env } from "./env.ts"
 
-const apiApp = createApiWebHandler(() => workerEnvBindings as unknown as Env)
+const apiApp = createApiWebHandler(() => workerEnvBindings)
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -15,10 +14,6 @@ export default {
         return avatarResponse
       }
       return apiApp.handler(request)
-    }
-
-    if (env.ASSETS) {
-      return env.ASSETS.fetch(request)
     }
 
     return new Response("Not Found", { status: 404 })

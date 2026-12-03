@@ -8,7 +8,7 @@ import {
   CloudflareAccessMiddlewareLive,
   verifyCloudflareAccess
 } from "./auth/cloudflareAccess.ts"
-import { makeWorkerEnvLayer, type Env } from "./env.ts"
+import { makeWorkerEnvLayer } from "./env.ts"
 import { completeGoogleOAuthCallback } from "./google/calendar.ts"
 
 const SyncSchedulerLive = Layer.succeed(

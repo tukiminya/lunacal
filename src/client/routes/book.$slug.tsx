@@ -1,31 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router"
 import {
-  AlertCircle,
   ArrowLeft,
   Calendar as CalendarIcon,
-  ChevronLeft,
-  ChevronRight,
   Clock,
   Globe,
   Loader2,
-  ShieldCheck,
-  Sparkles
+  ShieldCheck
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import type { TimeSlot } from "../../shared/schemas.ts"
+import { BookingFormPanel } from "../components/booking/BookingFormPanel.tsx"
+import { MonthCalendarGrid } from "../components/booking/MonthCalendarGrid.tsx"
+import { TimeSlotsPanel } from "../components/booking/TimeSlotsPanel.tsx"
 import { HostAvatar } from "../components/HostAvatar.tsx"
 import { LocationDisplay } from "../components/LocationDisplay.tsx"
 import { Logo } from "../components/Logo.tsx"
 import { ApiClientError, runApi } from "../lib/api.ts"
 import {
   formatDateLong,
-  formatMonthHeading,
-  formatTime,
   formatTimeRange,
   formatYm,
-  formatYmd,
-  formatYmdLabel,
   getBrowserTimezone,
   getTimezoneOptions,
   getTodayYmdInTz
@@ -34,24 +29,6 @@ import {
 export const Route = createFileRoute("/book/$slug")({
   component: BookingSlugPage
 })
-
-const WEEKDAY_HEADERS = ["日", "月", "火", "水", "木", "金", "土"]
-
-function buildMonthGrid(year: number, month: number): Array<string | null> {
-  const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay()
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  const cells: Array<string | null> = []
-  for (let i = 0; i < firstDow; i++) {
-    cells.push(null)
-  }
-  for (let day = 1; day <= daysInMonth; day++) {
-    cells.push(formatYmd(year, month, day))
-  }
-  while (cells.length % 7 !== 0) {
-    cells.push(null)
-  }
-  return cells
-}
 
 function BookingSlugPage() {
   const { slug } = Route.useParams()
@@ -234,8 +211,6 @@ function BookingSlugPage() {
       }
     }
   })
-
-  const monthGrid = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth])
 
   const handlePrevMonth = () => {
     setSelectedSlot(null)
@@ -444,310 +419,55 @@ function BookingSlugPage() {
             </aside>
 
             {selectedSlot ? (
-              /* Booking Form Panel */
-              <section className="p-6 sm:p-8">
-                <div className="mb-6 flex items-center justify-between">
-                  <div>
-                    <h2 className="text-base font-semibold text-zinc-900">予約者情報の入力</h2>
-                    <p className="mt-0.5 text-xs text-zinc-500">
-                      {eventType.requiresApproval
-                        ? "必要事項をご入力のうえ予約を申し込んでください（ホストの承認後に確定します）。"
-                        : "必要事項をご入力のうえ予約を確定してください。"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedSlot(null)
-                      setFormError(null)
-                    }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50"
-                  >
-                    <ArrowLeft className="h-3.5 w-3.5" />
-                    日時を変更
-                  </button>
-                </div>
-
-                {formError && (
-                  <div className="mb-5 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-700">
-                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>{formError}</span>
-                  </div>
-                )}
-
-                <form onSubmit={handleSubmit} className="space-y-4">
-                  <div>
-                    <label
-                      htmlFor="attendee-name"
-                      className="block text-sm font-medium text-zinc-800"
-                    >
-                      お名前 <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      id="attendee-name"
-                      type="text"
-                      required
-                      maxLength={120}
-                      value={attendeeName}
-                      onChange={(e) => setAttendeeName(e.target.value)}
-                      placeholder="山田 太郎"
-                      className="mt-1.5 w-full rounded-lg border border-zinc-300 px-3.5 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="attendee-email"
-                      className="block text-sm font-medium text-zinc-800"
-                    >
-                      メールアドレス <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      id="attendee-email"
-                      type="email"
-                      required
-                      maxLength={254}
-                      value={attendeeEmail}
-                      onChange={(e) => setAttendeeEmail(e.target.value)}
-                      placeholder="taro@example.com"
-                      className="mt-1.5 w-full rounded-lg border border-zinc-300 px-3.5 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10"
-                    />
-                  </div>
-
-                  <div>
-                    <label
-                      htmlFor="attendee-notes"
-                      className="block text-sm font-medium text-zinc-800"
-                    >
-                      事前メモ・ご相談内容（任意）
-                    </label>
-                    <textarea
-                      id="attendee-notes"
-                      rows={4}
-                      maxLength={2000}
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
-                      placeholder="当日お話ししたい内容や背景などがあればご記入ください。"
-                      className="mt-1.5 w-full rounded-lg border border-zinc-300 px-3.5 py-2 text-sm text-zinc-900 outline-none transition focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-end gap-3 pt-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedSlot(null)
-                        setFormError(null)
-                      }}
-                      className="rounded-lg px-4 py-2 text-sm font-medium text-zinc-600 transition hover:bg-zinc-100"
-                    >
-                      戻る
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={createBookingMutation.isPending}
-                      className="inline-flex items-center gap-2 rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-60"
-                    >
-                      {createBookingMutation.isPending && (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      )}
-                      {eventType.requiresApproval ? "予約を申し込む（承認待ち）" : "予約を確定する"}
-                    </button>
-                  </div>
-                </form>
-              </section>
+              <BookingFormPanel
+                requiresApproval={eventType.requiresApproval}
+                formError={formError}
+                attendeeName={attendeeName}
+                attendeeEmail={attendeeEmail}
+                notes={notes}
+                isSubmitting={createBookingMutation.isPending}
+                onChangeAttendeeName={setAttendeeName}
+                onChangeAttendeeEmail={setAttendeeEmail}
+                onChangeNotes={setNotes}
+                onBack={() => {
+                  setSelectedSlot(null)
+                  setFormError(null)
+                }}
+                onSubmit={handleSubmit}
+              />
             ) : (
               <>
-                {/* Center Calendar Panel */}
                 <section className="p-6">
-                  <div className="mb-5 flex items-center justify-between">
-                    <h2 className="text-base font-semibold text-zinc-900">
-                      {formatMonthHeading(viewYear, viewMonth)}
-                    </h2>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={handlePrevMonth}
-                        disabled={!canGoPrevMonth}
-                        aria-label="前の月"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 transition hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-35"
-                      >
-                        <ChevronLeft className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleNextMonth}
-                        aria-label="次の月"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-200 text-zinc-700 transition hover:bg-zinc-50"
-                      >
-                        <ChevronRight className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-7 gap-1 text-center text-xs font-medium text-zinc-400">
-                    {WEEKDAY_HEADERS.map((label) => (
-                      <div key={label} className="py-2">
-                        {label}
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="mt-1 grid grid-cols-7 gap-1.5">
-                    {monthGrid.map((ymd, idx) => {
-                      if (!ymd) {
-                        return <div key={`empty-${idx}`} className="aspect-square" />
-                      }
-                      const dayNum = Number(ymd.slice(8, 10))
-                      const isAvailable = availableDateSet.has(ymd)
-                      const isSelected = selectedDate === ymd
-                      const isToday = ymd === todayYmd
-
-                      return (
-                        <button
-                          key={ymd}
-                          type="button"
-                          disabled={!isAvailable}
-                          onClick={() => setSelectedDate(ymd)}
-                          className={`relative flex aspect-square items-center justify-center rounded-xl text-sm font-medium transition ${
-                            isSelected
-                              ? "bg-zinc-900 text-white shadow-xs"
-                              : isAvailable
-                                ? "bg-zinc-100/90 text-zinc-900 hover:bg-zinc-200/80"
-                                : "cursor-not-allowed text-zinc-300"
-                          }`}
-                        >
-                          <span>{dayNum}</span>
-                          {isToday && (
-                            <span
-                              className={`absolute bottom-1.5 h-1 w-1 rounded-full ${
-                                isSelected ? "bg-white" : "bg-zinc-900"
-                              }`}
-                            />
-                          )}
-                        </button>
-                      )
-                    })}
-                  </div>
-
-                  {datesQuery.isLoading && (
-                    <div className="mt-4 flex items-center justify-center gap-2 text-xs text-zinc-400">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      空き日程を確認中...
-                    </div>
-                  )}
-                  {!datesQuery.isLoading && availableDateSet.size === 0 && (
-                    <p className="mt-4 text-center text-xs text-zinc-500">
-                      この月に予約可能な枠はありません。翌月をご確認ください。
-                    </p>
-                  )}
+                  <MonthCalendarGrid
+                    viewYear={viewYear}
+                    viewMonth={viewMonth}
+                    canGoPrevMonth={canGoPrevMonth}
+                    onPrevMonth={handlePrevMonth}
+                    onNextMonth={handleNextMonth}
+                    availableDateSet={availableDateSet}
+                    selectedDate={selectedDate}
+                    todayYmd={todayYmd}
+                    onSelectDate={setSelectedDate}
+                    isLoading={datesQuery.isLoading}
+                    emptyMessage="この月に予約可能な枠はありません。翌月をご確認ください。"
+                  />
                 </section>
 
-                {/* Right Time Slots Panel */}
-                <section className="flex flex-col p-6">
-                  <div className="mb-4 flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold text-zinc-900">
-                      {selectedDate ? formatYmdLabel(selectedDate) : "日付を選択"}
-                    </h3>
-                    <div className="inline-flex rounded-lg border border-zinc-200 p-0.5 text-[11px] font-medium">
-                      <button
-                        type="button"
-                        onClick={() => setUse24h(false)}
-                        className={`rounded-md px-2 py-0.5 transition ${
-                          !use24h ? "bg-zinc-900 text-white" : "text-zinc-500 hover:text-zinc-900"
-                        }`}
-                      >
-                        12h
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setUse24h(true)}
-                        className={`rounded-md px-2 py-0.5 transition ${
-                          use24h ? "bg-zinc-900 text-white" : "text-zinc-500 hover:text-zinc-900"
-                        }`}
-                      >
-                        24h
-                      </button>
-                    </div>
-                  </div>
-
-                  {formError && (
-                    <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50 p-2.5 text-xs text-rose-700">
-                      {formError}
-                    </div>
-                  )}
-
-                  {!selectedDate ? (
-                    <div className="flex flex-1 items-center justify-center py-10 text-center text-xs text-zinc-400">
-                      カレンダーから予約可能な日付をお選びください
-                    </div>
-                  ) : slotsQuery.isLoading ? (
-                    <div className="space-y-2">
-                      {[1, 2, 3, 4, 5].map((i) => (
-                        <div key={i} className="h-10 animate-pulse rounded-lg bg-zinc-100" />
-                      ))}
-                    </div>
-                  ) : (slotsQuery.data?.slots.length ?? 0) === 0 ? (
-                    <div className="flex flex-1 items-center justify-center py-10 text-center text-xs text-zinc-500">
-                      この日は空き枠がありません
-                    </div>
-                  ) : (
-                    <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
-                      {recommendedSlotItems.length > 0 && (
-                        <div className="mb-3 rounded-xl border border-amber-200/80 bg-amber-50/60 p-2.5">
-                          <div className="mb-2 flex items-center gap-1 text-[11px] font-semibold text-amber-800">
-                            <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                            <span>おすすめの時間帯</span>
-                          </div>
-                          <div className="space-y-1.5">
-                            {recommendedSlotItems.map(({ slot, reason }) => (
-                              <button
-                                key={`rec-${slot.startAt}`}
-                                type="button"
-                                onClick={() => {
-                                  setFormError(null)
-                                  setSelectedSlot(slot)
-                                }}
-                                className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-left transition hover:border-zinc-900 hover:bg-zinc-900 hover:text-white group"
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="text-sm font-semibold">
-                                    {formatTime(slot.startAt, timezone, use24h)}
-                                  </span>
-                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 group-hover:bg-white/20 group-hover:text-white">
-                                    おすすめ
-                                  </span>
-                                </div>
-                                <p className="mt-0.5 text-[11px] leading-snug text-zinc-500 group-hover:text-zinc-300">
-                                  {reason}
-                                </p>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-
-                      {slotsQuery.data!.slots.map((slot) => {
-                        const recReason = recommendedByStartAt.get(slot.startAt)
-                        return (
-                          <button
-                            key={slot.startAt}
-                            type="button"
-                            title={recReason}
-                            onClick={() => {
-                              setFormError(null)
-                              setSelectedSlot(slot)
-                            }}
-                            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-sm font-medium text-zinc-900 transition hover:border-zinc-900 hover:bg-zinc-900 hover:text-white"
-                          >
-                            <span>{formatTime(slot.startAt, timezone, use24h)}</span>
-                            {recReason && <Sparkles className="h-3.5 w-3.5 text-amber-500" />}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )}
-                </section>
+                <TimeSlotsPanel
+                  selectedDate={selectedDate}
+                  timezone={timezone}
+                  use24h={use24h}
+                  onChangeUse24h={setUse24h}
+                  formError={formError}
+                  isLoading={slotsQuery.isLoading}
+                  slots={slotsQuery.data?.slots ?? []}
+                  recommendedSlotItems={recommendedSlotItems}
+                  recommendedByStartAt={recommendedByStartAt}
+                  onSelectSlot={(slot) => {
+                    setFormError(null)
+                    setSelectedSlot(slot)
+                  }}
+                />
               </>
             )}
           </div>

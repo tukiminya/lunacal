@@ -8,7 +8,6 @@ import {
   handleAvatarRequest,
   MAX_AVATAR_UPLOAD_BYTES
 } from "./avatar.ts"
-import type { Env } from "./env.ts"
 
 function createMockImagesBinding(options?: {
   readonly outputContentType?: string

@@ -4,7 +4,7 @@ import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from "jose"
 import { AdminIdentity, CloudflareAccessMiddleware } from "../../shared/api.ts"
 import { ForbiddenError, UnauthorizedError } from "../../shared/errors.ts"
 import type { AdminSession } from "../../shared/schemas.ts"
-import { isViteDevelopment, WorkerEnv, type Env } from "../env.ts"
+import { isViteDevelopment, readEnvString, WorkerEnv } from "../env.ts"
 
 const jwksCache = new Map<string, JWTVerifyGetKey>()
 
@@ -44,10 +44,12 @@ export function extractAccessJwt(headers: {
 }
 
 export interface VerifyAccessOptions {
-  readonly env: Pick<
-    Env,
-    "CF_ACCESS_TEAM_DOMAIN" | "CF_ACCESS_AUD" | "CF_ACCESS_ALLOWED_EMAILS" | "DEV_ADMIN_EMAIL"
-  >
+  readonly env: {
+    readonly CF_ACCESS_TEAM_DOMAIN?: string
+    readonly CF_ACCESS_AUD?: string
+    readonly CF_ACCESS_ALLOWED_EMAILS?: string
+    readonly DEV_ADMIN_EMAIL?: string
+  }
   readonly headers: {
     readonly "cf-access-jwt-assertion"?: string | undefined
     readonly cookie?: string | undefined
@@ -62,8 +64,8 @@ export const verifyCloudflareAccess = (
   Effect.gen(function* () {
     const { env, headers } = options
     const isDev = options.isDev ?? isViteDevelopment()
-    const teamDomainRaw = env.CF_ACCESS_TEAM_DOMAIN?.trim() ?? ""
-    const aud = env.CF_ACCESS_AUD?.trim() ?? ""
+    const teamDomainRaw = readEnvString(env.CF_ACCESS_TEAM_DOMAIN)
+    const aud = readEnvString(env.CF_ACCESS_AUD)
 
     if (teamDomainRaw && aud) {
       const teamDomain = normalizeTeamDomain(teamDomainRaw)
@@ -103,7 +105,7 @@ export const verifyCloudflareAccess = (
         })
       }
 
-      const allowedRaw = env.CF_ACCESS_ALLOWED_EMAILS?.trim() ?? ""
+      const allowedRaw = readEnvString(env.CF_ACCESS_ALLOWED_EMAILS)
       if (allowedRaw) {
         const allowedSet = new Set(
           allowedRaw
@@ -126,7 +128,7 @@ export const verifyCloudflareAccess = (
     }
 
     if (isDev) {
-      const email = env.DEV_ADMIN_EMAIL?.trim() || "admin@lunacal.local"
+      const email = readEnvString(env.DEV_ADMIN_EMAIL) || "admin@lunacal.local"
       return {
         email,
         sub: "dev-local-admin",

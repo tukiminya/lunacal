@@ -1,7 +1,7 @@
 import { Effect } from "effect"
 import { verifyCloudflareAccess } from "./auth/cloudflareAccess.ts"
 import { dbUpdateHostAvatarKey } from "./db/repository.ts"
-import { makeWorkerEnvLayer, type Env } from "./env.ts"
+import { makeWorkerEnvLayer } from "./env.ts"
 
 export const AVATAR_KEY_PREFIX = "avatars/"
 export const AVATAR_FILENAME_REGEX = /^avt_[a-f0-9]{16}\.avif$/

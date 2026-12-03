@@ -1,7 +1,6 @@
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { LunaCalApi } from "../../shared/api.ts"
-import { resolveEffectiveDuration } from "../../shared/duration.ts"
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
 import { recommendSlotsWithAi } from "../ai/recommendSlots.ts"
 import {
@@ -22,24 +21,25 @@ import {
   computeSlotsForAttendeeDate,
   isExactSlotBookable
 } from "../domain/slots.ts"
-import {
-  addDaysYmd,
-  isValidTimezone,
-  parseYm,
-  parseYmd,
-  zonedWallTimeToUtc
-} from "../domain/timezone.ts"
+import { isValidTimezone } from "../domain/timezone.ts"
 import { WorkerEnv } from "../env.ts"
 import {
   createGoogleEventForBooking,
   deleteGoogleEventForBooking,
-  fetchAllGoogleBusyIntervals,
   fetchAllGoogleBusyIntervalsWithStatus
 } from "../google/calendar.ts"
+import {
+  computeDayUtcRange,
+  computeMonthUtcRange,
+  DAY_MS,
+  fetchCombinedBusyIntervals,
+  loadSlotContextForSlug,
+  MINUTE_MS,
+  parseDateOrFail,
+  parseMonthOrFail
+} from "./publicSlotHelpers.ts"
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const MINUTE_MS = 60_000
-const DAY_MS = 86_400_000
 
 export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (handlers) =>
   handlers
@@ -84,63 +84,22 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
     )
     .handle("getAvailableDates", ({ params, query }) =>
       Effect.gen(function* () {
-        const parsedMonth = parseYm(query.month)
-        if (!parsedMonth) {
-          return yield* new BadRequestError({
-            message: "month は YYYY-MM 形式で指定してください。"
-          })
-        }
-        if (!isValidTimezone(query.timezone)) {
-          return yield* new BadRequestError({
-            message: "無効なタイムゾーンが指定されました。"
-          })
-        }
+        const parsedMonth = yield* parseMonthOrFail(query.month)
+        const ctx = yield* loadSlotContextForSlug({
+          slug: params.slug,
+          timezone: query.timezone,
+          rawDuration: query.duration
+        })
 
-        const [host, eventType, overrides] = yield* Effect.all([
-          dbGetHostSettings(),
-          dbGetEventTypeBySlug(params.slug, { activeOnly: true }),
-          dbListDateOverrides()
-        ])
-
-        if (!eventType) {
-          return yield* new NotFoundError({
-            message: "指定された予約メニューが見つかりません。"
-          })
-        }
-
-        const rules = yield* dbListAvailabilityRulesForSchedule(eventType.availabilityScheduleId)
-
-        const durationRes = resolveEffectiveDuration(eventType, query.duration)
-        if (!durationRes.ok) {
-          return yield* new BadRequestError({ message: durationRes.message })
-        }
-        const effectiveEventType = {
-          ...eventType,
-          durationMinutes: durationRes.durationMinutes
-        }
-
-        const nextYear = parsedMonth.month === 12 ? parsedMonth.year + 1 : parsedMonth.year
-        const nextMonth = parsedMonth.month === 12 ? 1 : parsedMonth.month + 1
-        const rangeStart = new Date(
-          zonedWallTimeToUtc(parsedMonth.year, parsedMonth.month, 1, 0, 0, query.timezone).getTime() -
-            2 * DAY_MS
-        )
-        const rangeEnd = new Date(
-          zonedWallTimeToUtc(nextYear, nextMonth, 1, 0, 0, query.timezone).getTime() + 2 * DAY_MS
-        )
-
-        const [d1Bookings, googleBusy] = yield* Effect.all([
-          dbListConfirmedBookingIntervals(rangeStart.toISOString(), rangeEnd.toISOString()),
-          fetchAllGoogleBusyIntervals(rangeStart.toISOString(), rangeEnd.toISOString())
-        ])
-        const existingBookings = [...d1Bookings, ...googleBusy]
+        const { rangeStart, rangeEnd } = computeMonthUtcRange(parsedMonth, query.timezone)
+        const existingBookings = yield* fetchCombinedBusyIntervals(rangeStart, rangeEnd)
 
         const availableDates = computeAvailableDatesForAttendeeMonth(
           {
-            eventType: effectiveEventType,
-            hostTimezone: host.timezone,
-            rules,
-            overrides,
+            eventType: ctx.effectiveEventType,
+            hostTimezone: ctx.host.timezone,
+            rules: ctx.rules,
+            overrides: ctx.overrides,
             existingBookings,
             now: new Date()
           },
@@ -151,85 +110,29 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
         return {
           month: query.month,
           timezone: query.timezone,
-          hostTimezone: host.timezone,
+          hostTimezone: ctx.host.timezone,
           availableDates
         }
       })
     )
     .handle("getSlots", ({ params, query }) =>
       Effect.gen(function* () {
-        const parsedDate = parseYmd(query.date)
-        if (!parsedDate) {
-          return yield* new BadRequestError({
-            message: "date は YYYY-MM-DD 形式で指定してください。"
-          })
-        }
-        if (!isValidTimezone(query.timezone)) {
-          return yield* new BadRequestError({
-            message: "無効なタイムゾーンが指定されました。"
-          })
-        }
+        const parsedDate = yield* parseDateOrFail(query.date)
+        const ctx = yield* loadSlotContextForSlug({
+          slug: params.slug,
+          timezone: query.timezone,
+          rawDuration: query.duration
+        })
 
-        const [host, eventType, overrides] = yield* Effect.all([
-          dbGetHostSettings(),
-          dbGetEventTypeBySlug(params.slug, { activeOnly: true }),
-          dbListDateOverrides()
-        ])
-
-        if (!eventType) {
-          return yield* new NotFoundError({
-            message: "指定された予約メニューが見つかりません。"
-          })
-        }
-
-        const rules = yield* dbListAvailabilityRulesForSchedule(eventType.availabilityScheduleId)
-
-        const durationRes = resolveEffectiveDuration(eventType, query.duration)
-        if (!durationRes.ok) {
-          return yield* new BadRequestError({ message: durationRes.message })
-        }
-        const effectiveEventType = {
-          ...eventType,
-          durationMinutes: durationRes.durationMinutes
-        }
-
-        const nextYmd = addDaysYmd(query.date, 1)
-        const parsedNext = parseYmd(nextYmd)!
-        const rangeStart = new Date(
-          zonedWallTimeToUtc(
-            parsedDate.year,
-            parsedDate.month,
-            parsedDate.day,
-            0,
-            0,
-            query.timezone
-          ).getTime() -
-            2 * DAY_MS
-        )
-        const rangeEnd = new Date(
-          zonedWallTimeToUtc(
-            parsedNext.year,
-            parsedNext.month,
-            parsedNext.day,
-            0,
-            0,
-            query.timezone
-          ).getTime() +
-            2 * DAY_MS
-        )
-
-        const [d1Bookings, googleBusy] = yield* Effect.all([
-          dbListConfirmedBookingIntervals(rangeStart.toISOString(), rangeEnd.toISOString()),
-          fetchAllGoogleBusyIntervals(rangeStart.toISOString(), rangeEnd.toISOString())
-        ])
-        const existingBookings = [...d1Bookings, ...googleBusy]
+        const { rangeStart, rangeEnd } = computeDayUtcRange(query.date, parsedDate, query.timezone)
+        const existingBookings = yield* fetchCombinedBusyIntervals(rangeStart, rangeEnd)
 
         const slots = computeSlotsForAttendeeDate(
           {
-            eventType: effectiveEventType,
-            hostTimezone: host.timezone,
-            rules,
-            overrides,
+            eventType: ctx.effectiveEventType,
+            hostTimezone: ctx.host.timezone,
+            rules: ctx.rules,
+            overrides: ctx.overrides,
             existingBookings,
             now: new Date()
           },
@@ -240,73 +143,27 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
         return {
           date: query.date,
           timezone: query.timezone,
-          hostTimezone: host.timezone,
+          hostTimezone: ctx.host.timezone,
           slots
         }
       })
     )
     .handle("getRecommendedSlots", ({ params, query }) =>
       Effect.gen(function* () {
-        const parsedDate = parseYmd(query.date)
-        if (!parsedDate) {
-          return yield* new BadRequestError({
-            message: "date は YYYY-MM-DD 形式で指定してください。"
-          })
-        }
-        if (!isValidTimezone(query.timezone)) {
-          return yield* new BadRequestError({
-            message: "無効なタイムゾーンが指定されました。"
-          })
-        }
-
+        const parsedDate = yield* parseDateOrFail(query.date)
         const workerEnv = yield* WorkerEnv
         const env = workerEnv.get()
         if (!env.AI) {
           return { enabled: false, recommendations: [] }
         }
 
-        const [host, eventType, overrides] = yield* Effect.all([
-          dbGetHostSettings(),
-          dbGetEventTypeBySlug(params.slug, { activeOnly: true }),
-          dbListDateOverrides()
-        ])
+        const ctx = yield* loadSlotContextForSlug({
+          slug: params.slug,
+          timezone: query.timezone,
+          rawDuration: query.duration
+        })
 
-        if (!eventType) {
-          return yield* new NotFoundError({
-            message: "指定された予約メニューが見つかりません。"
-          })
-        }
-
-        const durationRes = resolveEffectiveDuration(eventType, query.duration)
-        if (!durationRes.ok) {
-          return yield* new BadRequestError({ message: durationRes.message })
-        }
-
-        const nextYmd = addDaysYmd(query.date, 1)
-        const parsedNext = parseYmd(nextYmd)!
-        const rangeStart = new Date(
-          zonedWallTimeToUtc(
-            parsedDate.year,
-            parsedDate.month,
-            parsedDate.day,
-            0,
-            0,
-            query.timezone
-          ).getTime() -
-            2 * DAY_MS
-        )
-        const rangeEnd = new Date(
-          zonedWallTimeToUtc(
-            parsedNext.year,
-            parsedNext.month,
-            parsedNext.day,
-            0,
-            0,
-            query.timezone
-          ).getTime() +
-            2 * DAY_MS
-        )
-
+        const { rangeStart, rangeEnd } = computeDayUtcRange(query.date, parsedDate, query.timezone)
         const googleStatus = yield* fetchAllGoogleBusyIntervalsWithStatus(
           rangeStart.toISOString(),
           rangeEnd.toISOString()
@@ -315,23 +172,18 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           return { enabled: false, recommendations: [] }
         }
 
-        const [rules, d1Bookings] = yield* Effect.all([
-          dbListAvailabilityRulesForSchedule(eventType.availabilityScheduleId),
-          dbListConfirmedBookingIntervals(rangeStart.toISOString(), rangeEnd.toISOString())
-        ])
-
-        const effectiveEventType = {
-          ...eventType,
-          durationMinutes: durationRes.durationMinutes
-        }
+        const d1Bookings = yield* dbListConfirmedBookingIntervals(
+          rangeStart.toISOString(),
+          rangeEnd.toISOString()
+        )
         const now = new Date()
 
         const unblockedSlots = computeSlotsForAttendeeDate(
           {
-            eventType: effectiveEventType,
-            hostTimezone: host.timezone,
-            rules,
-            overrides,
+            eventType: ctx.effectiveEventType,
+            hostTimezone: ctx.host.timezone,
+            rules: ctx.rules,
+            overrides: ctx.overrides,
             existingBookings: [],
             now
           },
@@ -341,10 +193,10 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
 
         const availableSlots = computeSlotsForAttendeeDate(
           {
-            eventType: effectiveEventType,
-            hostTimezone: host.timezone,
-            rules,
-            overrides,
+            eventType: ctx.effectiveEventType,
+            hostTimezone: ctx.host.timezone,
+            rules: ctx.rules,
+            overrides: ctx.overrides,
             existingBookings: [...d1Bookings, ...googleStatus.busy],
             now
           },
@@ -359,8 +211,8 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
             googleBusyIntervals: googleStatus.busy,
             unblockedSlots,
             availableSlots,
-            hostTimezone: host.timezone,
-            durationMinutes: durationRes.durationMinutes
+            hostTimezone: ctx.host.timezone,
+            durationMinutes: ctx.durationMinutes
           })
         )
       })
@@ -381,11 +233,6 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
             message: "有効なメールアドレスを入力してください。"
           })
         }
-        if (!isValidTimezone(payload.attendeeTimezone)) {
-          return yield* new BadRequestError({
-            message: "無効なタイムゾーンが指定されました。"
-          })
-        }
         if (notes.length > 2000) {
           return yield* new BadRequestError({
             message: "メモは2000文字以内で入力してください。"
@@ -399,44 +246,22 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           })
         }
 
-        const [host, eventType, overrides] = yield* Effect.all([
-          dbGetHostSettings(),
-          dbGetEventTypeBySlug(payload.eventTypeSlug, { activeOnly: true }),
-          dbListDateOverrides()
-        ])
-
-        if (!eventType) {
-          return yield* new NotFoundError({
-            message: "指定された予約メニューが見つかりません。"
-          })
-        }
-
-        const rules = yield* dbListAvailabilityRulesForSchedule(eventType.availabilityScheduleId)
-
-        const durationRes = resolveEffectiveDuration(eventType, payload.durationMinutes)
-        if (!durationRes.ok) {
-          return yield* new BadRequestError({ message: durationRes.message })
-        }
-        const effectiveDuration = durationRes.durationMinutes
-        const effectiveEventType = {
-          ...eventType,
-          durationMinutes: effectiveDuration
-        }
+        const ctx = yield* loadSlotContextForSlug({
+          slug: payload.eventTypeSlug,
+          timezone: payload.attendeeTimezone,
+          rawDuration: payload.durationMinutes
+        })
 
         const rangeStart = new Date(startDate.getTime() - DAY_MS)
         const rangeEnd = new Date(startDate.getTime() + DAY_MS)
-        const [d1Bookings, googleBusy] = yield* Effect.all([
-          dbListConfirmedBookingIntervals(rangeStart.toISOString(), rangeEnd.toISOString()),
-          fetchAllGoogleBusyIntervals(rangeStart.toISOString(), rangeEnd.toISOString())
-        ])
-        const existingBookings = [...d1Bookings, ...googleBusy]
+        const existingBookings = yield* fetchCombinedBusyIntervals(rangeStart, rangeEnd)
 
         const bookable = isExactSlotBookable(
           {
-            eventType: effectiveEventType,
-            hostTimezone: host.timezone,
-            rules,
-            overrides,
+            eventType: ctx.effectiveEventType,
+            hostTimezone: ctx.host.timezone,
+            rules: ctx.rules,
+            overrides: ctx.overrides,
             existingBookings,
             now: new Date()
           },
@@ -445,20 +270,21 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
 
         if (!bookable) {
           return yield* new ConflictError({
-            message: "選択された時間枠はすでに予約されているか、受付対象外です。別の時間枠をお選びください。"
+            message:
+              "選択された時間枠はすでに予約されているか、受付対象外です。別の時間枠をお選びください。"
           })
         }
 
         const startMs = startDate.getTime()
-        const endMs = startMs + effectiveDuration * MINUTE_MS
-        const blockedStartMs = startMs - eventType.bufferBeforeMinutes * MINUTE_MS
-        const blockedEndMs = endMs + eventType.bufferAfterMinutes * MINUTE_MS
-        const initialStatus = eventType.requiresApproval ? "pending" : "confirmed"
+        const endMs = startMs + ctx.durationMinutes * MINUTE_MS
+        const blockedStartMs = startMs - ctx.eventType.bufferBeforeMinutes * MINUTE_MS
+        const blockedEndMs = endMs + ctx.eventType.bufferAfterMinutes * MINUTE_MS
+        const initialStatus = ctx.eventType.requiresApproval ? "pending" : "confirmed"
 
         const created = yield* dbCreateBookingAtomic({
-          eventType,
-          durationMinutes: effectiveDuration,
-          host,
+          eventType: ctx.eventType,
+          durationMinutes: ctx.durationMinutes,
+          host: ctx.host,
           attendeeName,
           attendeeEmail,
           attendeeTimezone: payload.attendeeTimezone,
@@ -567,7 +393,6 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           dbGetEventTypeById(existing.eventTypeId),
           dbListDateOverrides()
         ])
-
         if (!eventType) {
           return yield* new NotFoundError({
             message: "対象の予約メニューが見つかりません。"
@@ -575,24 +400,14 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
         }
 
         const rules = yield* dbListAvailabilityRulesForSchedule(eventType.availabilityScheduleId)
-
         const rangeStart = new Date(startDate.getTime() - DAY_MS)
         const rangeEnd = new Date(startDate.getTime() + DAY_MS)
-        const [d1Bookings, googleBusy] = yield* Effect.all([
-          dbListConfirmedBookingIntervals(rangeStart.toISOString(), rangeEnd.toISOString()),
-          fetchAllGoogleBusyIntervals(rangeStart.toISOString(), rangeEnd.toISOString())
-        ])
-        const existingBookings = [...d1Bookings, ...googleBusy]
+        const existingBookings = yield* fetchCombinedBusyIntervals(rangeStart, rangeEnd)
 
         const bookedDuration = existing.eventDurationMinutes
-        const effectiveEventType = {
-          ...eventType,
-          durationMinutes: bookedDuration
-        }
-
         const bookable = isExactSlotBookable(
           {
-            eventType: effectiveEventType,
+            eventType: { ...eventType, durationMinutes: bookedDuration },
             hostTimezone: host.timezone,
             rules,
             overrides,
