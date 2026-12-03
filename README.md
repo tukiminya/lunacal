@@ -1,4 +1,4 @@
-![Lunacal header](./assets/lunacal.png)
+![Lunacal header](assets/header.png)
 
 # Lunacal
 
