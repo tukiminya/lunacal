@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AlertCircle, Globe, Loader2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
+import { recommendTimeSlots } from "../../../shared/recommend.ts"
 import type { BookingDetail, TimeSlot } from "../../../shared/schemas.ts"
 import { ApiClientError, runApi } from "../../lib/api.ts"
 import {
@@ -14,6 +15,7 @@ import {
   getTodayYmdInTz
 } from "../../lib/date.ts"
 import { MonthCalendarGrid } from "./MonthCalendarGrid.tsx"
+import { RecommendedCornerMark } from "./RecommendedCornerMark.tsx"
 
 interface ReschedulePickerProps {
   readonly booking: BookingDetail
@@ -97,6 +99,16 @@ export function ReschedulePicker({ booking, onRescheduled }: ReschedulePickerPro
         })
       )
   })
+
+  const recommendedStartSet = useMemo(
+    () =>
+      new Set(
+        recommendTimeSlots(slotsQuery.data?.slots ?? [], {
+          timeZone: slotsQuery.data?.hostTimezone ?? booking.hostTimezone
+        })
+      ),
+    [slotsQuery.data?.slots, slotsQuery.data?.hostTimezone, booking.hostTimezone]
+  )
 
   const rescheduleMutation = useMutation({
     mutationFn: () =>
@@ -261,6 +273,7 @@ export function ReschedulePicker({ booking, onRescheduled }: ReschedulePickerPro
             <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
               {slotsQuery.data!.slots.map((slot) => {
                 const isChosen = selectedSlot?.startAt === slot.startAt
+                const isRecommended = recommendedStartSet.has(slot.startAt)
                 return (
                   <button
                     key={slot.startAt}
@@ -269,13 +282,16 @@ export function ReschedulePicker({ booking, onRescheduled }: ReschedulePickerPro
                       setRescheduleError(null)
                       setSelectedSlot(slot)
                     }}
-                    className={`flex w-full items-center justify-center rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                    className={`relative flex w-full items-center justify-center overflow-hidden rounded-lg border px-3 py-2 text-xs font-medium transition ${
                       isChosen
                         ? "border-zinc-900 bg-zinc-900 text-white"
                         : "border-zinc-200 bg-white text-zinc-900 hover:border-zinc-900"
                     }`}
                   >
-                    {formatTime(slot.startAt, timezone, use24h)}
+                    <span>{formatTime(slot.startAt, timezone, use24h)}</span>
+                    {isRecommended && (
+                      <RecommendedCornerMark className="pointer-events-none absolute top-0 right-0 size-3.5" />
+                    )}
                   </button>
                 )
               })}
