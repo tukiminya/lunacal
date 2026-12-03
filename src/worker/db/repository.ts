@@ -3,6 +3,7 @@ import { Effect } from "effect"
 import * as Reactivity from "effect/reactivity/Reactivity"
 import type { SqlError } from "effect/sql/SqlError"
 import type * as Statement from "effect/sql/Statement"
+import { parseDurationOptionsJson } from "../../shared/duration.ts"
 import { InternalError } from "../../shared/errors.ts"
 import type {
   AvailabilityRule,
@@ -40,6 +41,7 @@ interface EventTypeRow {
   readonly title: string
   readonly description: string
   readonly duration_minutes: number
+  readonly duration_options?: string | null
   readonly slot_interval_minutes: number
   readonly buffer_before_minutes: number
   readonly buffer_after_minutes: number
@@ -167,6 +169,7 @@ function mapEventType(row: EventTypeRow): EventType {
     title: row.title,
     description: row.description,
     durationMinutes: row.duration_minutes,
+    durationOptions: parseDurationOptionsJson(row.duration_options),
     slotIntervalMinutes: row.slot_interval_minutes,
     bufferBeforeMinutes: row.buffer_before_minutes,
     bufferAfterMinutes: row.buffer_after_minutes,
@@ -443,6 +446,7 @@ export const dbCreateEventType = (input: {
   readonly title: string
   readonly description: string
   readonly durationMinutes: number
+  readonly durationOptions: ReadonlyArray<number>
   readonly slotIntervalMinutes: number
   readonly bufferBeforeMinutes: number
   readonly bufferAfterMinutes: number
@@ -459,17 +463,18 @@ export const dbCreateEventType = (input: {
     Effect.gen(function* () {
       const id = generateId("evt")
       const nowIso = new Date().toISOString()
+      const durationOptionsJson = JSON.stringify(input.durationOptions)
       yield* sql`
         INSERT INTO event_types (
           id, slug, title, description,
-          duration_minutes, slot_interval_minutes,
+          duration_minutes, duration_options, slot_interval_minutes,
           buffer_before_minutes, buffer_after_minutes,
           min_notice_minutes, max_days_ahead,
           location_type, location, color, allow_weekends, requires_approval, is_active,
           created_at, updated_at
         ) VALUES (
           ${id}, ${input.slug}, ${input.title}, ${input.description},
-          ${input.durationMinutes}, ${input.slotIntervalMinutes},
+          ${input.durationMinutes}, ${durationOptionsJson}, ${input.slotIntervalMinutes},
           ${input.bufferBeforeMinutes}, ${input.bufferAfterMinutes},
           ${input.minNoticeMinutes}, ${input.maxDaysAhead},
           ${input.locationType}, ${input.location}, ${input.color}, ${input.allowWeekends ? 1 : 0}, ${input.requiresApproval ? 1 : 0}, ${input.isActive ? 1 : 0},
@@ -492,6 +497,8 @@ export const dbUpdateEventType = (
       const title = patch.title ?? existing.title
       const description = patch.description ?? existing.description
       const durationMinutes = patch.durationMinutes ?? existing.durationMinutes
+      const durationOptions = patch.durationOptions ?? existing.durationOptions
+      const durationOptionsJson = JSON.stringify(durationOptions)
       const slotIntervalMinutes = patch.slotIntervalMinutes ?? existing.slotIntervalMinutes
       const bufferBeforeMinutes = patch.bufferBeforeMinutes ?? existing.bufferBeforeMinutes
       const bufferAfterMinutes = patch.bufferAfterMinutes ?? existing.bufferAfterMinutes
@@ -510,6 +517,7 @@ export const dbUpdateEventType = (
           title = ${title},
           description = ${description},
           duration_minutes = ${durationMinutes},
+          duration_options = ${durationOptionsJson},
           slot_interval_minutes = ${slotIntervalMinutes},
           buffer_before_minutes = ${bufferBeforeMinutes},
           buffer_after_minutes = ${bufferAfterMinutes},
@@ -692,6 +700,7 @@ export const dbListConfirmedBookingIntervals = (
  */
 export const dbCreateBookingAtomic = (input: {
   readonly eventType: EventType
+  readonly durationMinutes: number
   readonly host: HostSettings
   readonly attendeeName: string
   readonly attendeeEmail: string
@@ -721,7 +730,7 @@ export const dbCreateBookingAtomic = (input: {
         )
         SELECT
           ${id}, ${uid}, ${input.eventType.id},
-          ${input.eventType.title}, ${input.eventType.durationMinutes}, ${input.eventType.locationType}, ${input.eventType.location},
+          ${input.eventType.title}, ${input.durationMinutes}, ${input.eventType.locationType}, ${input.eventType.location},
           ${input.attendeeName}, ${input.attendeeEmail}, ${input.attendeeTimezone}, ${input.notes},
           ${input.startAt}, ${input.endAt}, ${input.blockedStartAt}, ${input.blockedEndAt},
           ${input.status}, NULL, NULL, NULL, ${approvedAt},

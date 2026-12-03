@@ -87,13 +87,24 @@ function ReschedulePicker({
   const monthGrid = useMemo(() => buildMonthGrid(viewYear, viewMonth), [viewYear, viewMonth])
 
   const datesQuery = useQuery({
-    queryKey: ["public", "available-dates", slug, monthYm, timezone],
+    queryKey: [
+      "public",
+      "available-dates",
+      slug,
+      monthYm,
+      timezone,
+      booking.eventDurationMinutes
+    ],
     enabled: Boolean(slug),
     queryFn: () =>
       runApi((client) =>
         client.public.getAvailableDates({
           params: { slug },
-          query: { month: monthYm, timezone }
+          query: {
+            month: monthYm,
+            timezone,
+            duration: String(booking.eventDurationMinutes)
+          }
         })
       )
   })
@@ -117,13 +128,17 @@ function ReschedulePicker({
   }, [datesQuery.data, monthYm, availableDateSet, selectedDate])
 
   const slotsQuery = useQuery({
-    queryKey: ["public", "slots", slug, selectedDate, timezone],
+    queryKey: ["public", "slots", slug, selectedDate, timezone, booking.eventDurationMinutes],
     enabled: Boolean(slug && selectedDate),
     queryFn: () =>
       runApi((client) =>
         client.public.getSlots({
           params: { slug },
-          query: { date: selectedDate!, timezone }
+          query: {
+            date: selectedDate!,
+            timezone,
+            duration: String(booking.eventDurationMinutes)
+          }
         })
       )
   })

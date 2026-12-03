@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { AdminIdentity, LunaCalApi } from "../../shared/api.ts"
+import { normalizeDurationOptions } from "../../shared/duration.ts"
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
 import { parseHttpUrl } from "../../shared/location.ts"
 import type { LocationType } from "../../shared/schemas.ts"
@@ -199,6 +200,19 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           return yield* new BadRequestError({ message: numError })
         }
 
+        const durationOptRes = normalizeDurationOptions(payload.durationOptions)
+        if (!durationOptRes.ok) {
+          return yield* new BadRequestError({ message: durationOptRes.message })
+        }
+        if (
+          durationOptRes.options.length >= 2 &&
+          !durationOptRes.options.includes(payload.durationMinutes)
+        ) {
+          return yield* new BadRequestError({
+            message: "デフォルト所要時間は選択可能な所要時間リストに含めてください。"
+          })
+        }
+
         const existing = yield* dbGetEventTypeBySlug(slug)
         if (existing) {
           return yield* new ConflictError({
@@ -211,6 +225,7 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           title,
           description,
           durationMinutes: payload.durationMinutes,
+          durationOptions: durationOptRes.options,
           slotIntervalMinutes: payload.slotIntervalMinutes,
           bufferBeforeMinutes: payload.bufferBeforeMinutes,
           bufferAfterMinutes: payload.bufferAfterMinutes,
@@ -274,6 +289,21 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           return yield* new BadRequestError({ message: numError })
         }
 
+        const durationOptRes = normalizeDurationOptions(
+          payload.durationOptions !== undefined ? payload.durationOptions : existing.durationOptions
+        )
+        if (!durationOptRes.ok) {
+          return yield* new BadRequestError({ message: durationOptRes.message })
+        }
+        if (
+          durationOptRes.options.length >= 2 &&
+          !durationOptRes.options.includes(mergedNumbers.durationMinutes)
+        ) {
+          return yield* new BadRequestError({
+            message: "デフォルト所要時間は選択可能な所要時間リストに含めてください。"
+          })
+        }
+
         if (nextSlug !== existing.slug) {
           const conflict = yield* dbGetEventTypeBySlug(nextSlug)
           if (conflict && conflict.id !== existing.id) {
@@ -288,6 +318,7 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           slug: nextSlug,
           title: nextTitle,
           description: payload.description?.trim(),
+          durationOptions: durationOptRes.options,
           locationType: nextLocationType,
           location: locResult.location,
           color: nextColor

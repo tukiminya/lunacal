@@ -15,6 +15,12 @@ import {
   X
 } from "lucide-react"
 import { useState } from "react"
+import {
+  formatDurationBadge,
+  MAX_DURATION_MINUTES,
+  MAX_DURATION_OPTIONS,
+  MIN_DURATION_MINUTES
+} from "../../../shared/duration.ts"
 import { detectUrlServiceBrand } from "../../../shared/location.ts"
 import type { EventType, LocationType } from "../../../shared/schemas.ts"
 import { LocationDisplay, ServiceBrandIcon } from "../../components/LocationDisplay.tsx"
@@ -25,12 +31,14 @@ export const Route = createFileRoute("/admin/event-types")({
 })
 
 const COLOR_PRESETS = ["#18181b", "#2563eb", "#059669", "#7c3aed", "#ea580c", "#db2777"]
+const DURATION_PRESETS = [15, 30, 45, 60, 90, 120] as const
 
 interface EventTypeFormState {
   title: string
   slug: string
   description: string
   durationMinutes: number
+  durationOptions: Array<number>
   slotIntervalMinutes: number
   bufferBeforeMinutes: number
   bufferAfterMinutes: number
@@ -49,6 +57,7 @@ const DEFAULT_FORM: EventTypeFormState = {
   slug: "",
   description: "",
   durationMinutes: 30,
+  durationOptions: [],
   slotIntervalMinutes: 15,
   bufferBeforeMinutes: 0,
   bufferAfterMinutes: 10,
@@ -75,6 +84,8 @@ function AdminEventTypesPage() {
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState<EventType | null>(null)
   const [form, setForm] = useState<EventTypeFormState>(DEFAULT_FORM)
+  const [useDynamicDuration, setUseDynamicDuration] = useState(false)
+  const [customDurationInput, setCustomDurationInput] = useState("")
   const [formError, setFormError] = useState<string | null>(null)
   const [pageError, setPageError] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -132,6 +143,8 @@ function AdminEventTypesPage() {
   const openCreateModal = () => {
     setEditing(null)
     setForm(DEFAULT_FORM)
+    setUseDynamicDuration(false)
+    setCustomDurationInput("")
     setFormError(null)
     setModalOpen(true)
   }
@@ -143,6 +156,7 @@ function AdminEventTypesPage() {
       slug: et.slug,
       description: et.description,
       durationMinutes: et.durationMinutes,
+      durationOptions: [...et.durationOptions],
       slotIntervalMinutes: et.slotIntervalMinutes,
       bufferBeforeMinutes: et.bufferBeforeMinutes,
       bufferAfterMinutes: et.bufferAfterMinutes,
@@ -155,17 +169,101 @@ function AdminEventTypesPage() {
       requiresApproval: et.requiresApproval,
       isActive: et.isActive
     })
+    setUseDynamicDuration(et.durationOptions.length >= 2)
+    setCustomDurationInput("")
     setFormError(null)
     setModalOpen(true)
+  }
+
+  const handleToggleDynamicMode = (enabled: boolean) => {
+    setUseDynamicDuration(enabled)
+    setFormError(null)
+    if (!enabled) {
+      setForm((prev) => ({ ...prev, durationOptions: [] }))
+      return
+    }
+    setForm((prev) => {
+      if (prev.durationOptions.length >= 2) {
+        return prev
+      }
+      const initial = Array.from(new Set([15, 30, 60, prev.durationMinutes]))
+        .filter((n) => Number.isInteger(n) && n >= MIN_DURATION_MINUTES && n <= MAX_DURATION_MINUTES)
+        .sort((a, b) => a - b)
+      return {
+        ...prev,
+        durationOptions: initial,
+        durationMinutes: initial.includes(prev.durationMinutes)
+          ? prev.durationMinutes
+          : (initial[0] ?? 30)
+      }
+    })
+  }
+
+  const handleToggleDurationOption = (minutes: number) => {
+    setForm((prev) => {
+      const exists = prev.durationOptions.includes(minutes)
+      let next: Array<number>
+      if (exists) {
+        next = prev.durationOptions.filter((m) => m !== minutes)
+      } else {
+        if (prev.durationOptions.length >= MAX_DURATION_OPTIONS) {
+          return prev
+        }
+        next = [...prev.durationOptions, minutes].sort((a, b) => a - b)
+      }
+      const nextDefault =
+        next.length === 0
+          ? prev.durationMinutes
+          : next.includes(prev.durationMinutes)
+            ? prev.durationMinutes
+            : next[0]!
+      return {
+        ...prev,
+        durationOptions: next,
+        durationMinutes: nextDefault
+      }
+    })
+  }
+
+  const handleAddCustomDuration = () => {
+    const val = Number(customDurationInput.trim())
+    if (!Number.isInteger(val) || val < MIN_DURATION_MINUTES || val > MAX_DURATION_MINUTES) {
+      setFormError(
+        `カスタム所要時間は${MIN_DURATION_MINUTES}〜${MAX_DURATION_MINUTES}分の整数で入力してください。`
+      )
+      return
+    }
+    if (form.durationOptions.length >= MAX_DURATION_OPTIONS && !form.durationOptions.includes(val)) {
+      setFormError(`選択可能な所要時間は最大${MAX_DURATION_OPTIONS}個までです。`)
+      return
+    }
+    setFormError(null)
+    setCustomDurationInput("")
+    setForm((prev) => {
+      const next = Array.from(new Set([...prev.durationOptions, val])).sort((a, b) => a - b)
+      return {
+        ...prev,
+        durationOptions: next,
+        durationMinutes: next.includes(prev.durationMinutes) ? prev.durationMinutes : next[0]!
+      }
+    })
   }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setFormError(null)
+    if (useDynamicDuration && form.durationOptions.length < 2) {
+      setFormError("Dynamic 所要時間を有効にする場合は、2つ以上の所要時間を選択してください。")
+      return
+    }
+    const payload: EventTypeFormState = {
+      ...form,
+      durationOptions: useDynamicDuration ? form.durationOptions : []
+    }
     if (editing) {
-      updateMutation.mutate({ id: editing.id, payload: form })
+      updateMutation.mutate({ id: editing.id, payload })
     } else {
-      createMutation.mutate(form)
+      createMutation.mutate(payload)
     }
   }
 
@@ -242,8 +340,13 @@ function AdminEventTypesPage() {
                       <h2 className="text-base font-semibold text-zinc-900">{et.title}</h2>
                       <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-700">
                         <Clock className="h-3 w-3 text-zinc-500" />
-                        {et.durationMinutes}分
+                        {formatDurationBadge(et.durationMinutes, et.durationOptions)}
                       </span>
+                      {et.durationOptions.length >= 2 && (
+                        <span className="rounded-md bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700">
+                          Dynamic
+                        </span>
+                      )}
                       <span
                         className={`rounded-md px-2 py-0.5 text-xs font-medium ${
                           et.allowWeekends
@@ -531,21 +634,134 @@ function AdminEventTypesPage() {
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700">所要時間 (分)</label>
-                  <input
-                    type="number"
-                    min={5}
-                    max={480}
-                    required
-                    value={form.durationMinutes}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, durationMinutes: Number(e.target.value) }))
-                    }
-                    className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
-                  />
+              {/* Duration mode (Fixed vs Dynamic) */}
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="block text-xs font-medium text-zinc-700">所要時間</span>
+                  <div className="inline-flex rounded-lg border border-zinc-200 p-0.5 text-[11px] font-medium">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDynamicMode(false)}
+                      className={`rounded-md px-2.5 py-1 transition ${
+                        !useDynamicDuration
+                          ? "bg-zinc-900 text-white"
+                          : "text-zinc-500 hover:text-zinc-900"
+                      }`}
+                    >
+                      固定
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleDynamicMode(true)}
+                      className={`rounded-md px-2.5 py-1 transition ${
+                        useDynamicDuration
+                          ? "bg-zinc-900 text-white"
+                          : "text-zinc-500 hover:text-zinc-900"
+                      }`}
+                    >
+                      Dynamic（選択式）
+                    </button>
+                  </div>
                 </div>
+
+                {useDynamicDuration ? (
+                  <div className="mt-2 space-y-3 rounded-xl border border-zinc-200 bg-zinc-50/70 p-3.5">
+                    <p className="text-[11px] text-zinc-500">
+                      予約者が選択できる所要時間を2つ以上選んでください（最大{MAX_DURATION_OPTIONS}個）。
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {DURATION_PRESETS.map((min) => {
+                        const selected = form.durationOptions.includes(min)
+                        return (
+                          <button
+                            key={min}
+                            type="button"
+                            onClick={() => handleToggleDurationOption(min)}
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                              selected
+                                ? "border-zinc-900 bg-zinc-900 text-white"
+                                : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100"
+                            }`}
+                          >
+                            {min}分
+                          </button>
+                        )
+                      })}
+                      {form.durationOptions
+                        .filter((m) => !(DURATION_PRESETS as ReadonlyArray<number>).includes(m))
+                        .map((min) => (
+                          <button
+                            key={min}
+                            type="button"
+                            onClick={() => handleToggleDurationOption(min)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-900 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white"
+                          >
+                            {min}分
+                            <X className="h-3 w-3" />
+                          </button>
+                        ))}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={MIN_DURATION_MINUTES}
+                          max={MAX_DURATION_MINUTES}
+                          value={customDurationInput}
+                          onChange={(e) => setCustomDurationInput(e.target.value)}
+                          placeholder="カスタム (分)"
+                          className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-zinc-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCustomDuration}
+                          className="shrink-0 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
+                        >
+                          追加
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <label className="shrink-0 text-xs text-zinc-600">デフォルト:</label>
+                        <select
+                          value={form.durationMinutes}
+                          onChange={(e) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              durationMinutes: Number(e.target.value)
+                            }))
+                          }
+                          disabled={form.durationOptions.length === 0}
+                          className="w-full rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-zinc-900"
+                        >
+                          {form.durationOptions.map((m) => (
+                            <option key={m} value={m}>
+                              {m}分
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-1.5">
+                    <input
+                      type="number"
+                      min={MIN_DURATION_MINUTES}
+                      max={MAX_DURATION_MINUTES}
+                      required
+                      value={form.durationMinutes}
+                      onChange={(e) =>
+                        setForm((prev) => ({ ...prev, durationMinutes: Number(e.target.value) }))
+                      }
+                      className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-medium text-zinc-700">開始間隔 (分)</label>
                   <input

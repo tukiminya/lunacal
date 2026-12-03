@@ -71,7 +71,8 @@ const PublicGroup = HttpApiGroup.make("public")
       params: { slug: Schema.String },
       query: {
         month: Schema.String,
-        timezone: Schema.String
+        timezone: Schema.String,
+        duration: Schema.optional(Schema.String)
       },
       success: AvailableDatesResponse,
       error: [BadRequestError, NotFoundError, InternalError]
@@ -80,7 +81,8 @@ const PublicGroup = HttpApiGroup.make("public")
       params: { slug: Schema.String },
       query: {
         date: Schema.String,
-        timezone: Schema.String
+        timezone: Schema.String,
+        duration: Schema.optional(Schema.String)
       },
       success: SlotsResponse,
       error: [BadRequestError, NotFoundError, InternalError]

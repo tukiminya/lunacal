@@ -66,6 +66,7 @@ function BookingSlugPage() {
 
   const [viewYear, setViewYear] = useState<number>(initialYear)
   const [viewMonth, setViewMonth] = useState<number>(initialMonth)
+  const [selectedDuration, setSelectedDuration] = useState<number | null>(null)
   const [selectedDate, setSelectedDate] = useState<string | null>(null)
   const [selectedSlot, setSelectedSlot] = useState<TimeSlot | null>(null)
 
@@ -82,14 +83,39 @@ function BookingSlugPage() {
     queryFn: () => runApi((client) => client.public.getEventType({ params: { slug } }))
   })
 
+  useEffect(() => {
+    const et = eventQuery.data?.eventType
+    if (!et) return
+    const queryDuration =
+      typeof window !== "undefined"
+        ? Number(new URLSearchParams(window.location.search).get("duration") ?? "")
+        : Number.NaN
+    if (
+      et.durationOptions.length >= 2 &&
+      Number.isInteger(queryDuration) &&
+      et.durationOptions.includes(queryDuration)
+    ) {
+      setSelectedDuration(queryDuration)
+    } else {
+      setSelectedDuration(et.durationMinutes)
+    }
+    setSelectedSlot(null)
+  }, [eventQuery.data?.eventType])
+
+  const activeDuration = selectedDuration ?? eventQuery.data?.eventType.durationMinutes ?? null
+
   const datesQuery = useQuery({
-    queryKey: ["public", "available-dates", slug, monthYm, timezone],
-    enabled: Boolean(eventQuery.data),
+    queryKey: ["public", "available-dates", slug, monthYm, timezone, activeDuration],
+    enabled: Boolean(eventQuery.data && activeDuration !== null),
     queryFn: () =>
       runApi((client) =>
         client.public.getAvailableDates({
           params: { slug },
-          query: { month: monthYm, timezone }
+          query: {
+            month: monthYm,
+            timezone,
+            duration: activeDuration !== null ? String(activeDuration) : undefined
+          }
         })
       )
   })
@@ -113,13 +139,17 @@ function BookingSlugPage() {
   }, [datesQuery.data, monthYm, availableDateSet, selectedDate])
 
   const slotsQuery = useQuery({
-    queryKey: ["public", "slots", slug, selectedDate, timezone],
-    enabled: Boolean(eventQuery.data && selectedDate),
+    queryKey: ["public", "slots", slug, selectedDate, timezone, activeDuration],
+    enabled: Boolean(eventQuery.data && selectedDate && activeDuration !== null),
     queryFn: () =>
       runApi((client) =>
         client.public.getSlots({
           params: { slug },
-          query: { date: selectedDate!, timezone }
+          query: {
+            date: selectedDate!,
+            timezone,
+            duration: activeDuration !== null ? String(activeDuration) : undefined
+          }
         })
       )
   })
@@ -131,6 +161,7 @@ function BookingSlugPage() {
           payload: {
             eventTypeSlug: slug,
             startAt: selectedSlot!.startAt,
+            durationMinutes: activeDuration ?? undefined,
             attendeeName,
             attendeeEmail,
             attendeeTimezone: timezone,
@@ -268,10 +299,42 @@ function BookingSlugPage() {
                 )}
 
                 <div className="mt-6 space-y-2.5 text-sm text-zinc-600">
-                  <div className="flex items-center gap-2.5">
-                    <Clock className="h-4 w-4 shrink-0 text-zinc-400" />
-                    <span>{eventType.durationMinutes}分</span>
-                  </div>
+                  {eventType.durationOptions.length >= 2 ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2.5">
+                        <Clock className="h-4 w-4 shrink-0 text-zinc-400" />
+                        <span>所要時間を選択</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 pl-6">
+                        {eventType.durationOptions.map((min) => {
+                          const isCurrent = (activeDuration ?? eventType.durationMinutes) === min
+                          return (
+                            <button
+                              key={min}
+                              type="button"
+                              onClick={() => {
+                                setSelectedDuration(min)
+                                setSelectedSlot(null)
+                                setFormError(null)
+                              }}
+                              className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                                isCurrent
+                                  ? "border-zinc-900 bg-zinc-900 text-white"
+                                  : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400"
+                              }`}
+                            >
+                              {min}分
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2.5">
+                      <Clock className="h-4 w-4 shrink-0 text-zinc-400" />
+                      <span>{eventType.durationMinutes}分</span>
+                    </div>
+                  )}
                   <div className="flex items-center gap-2.5">
                     <CalendarIcon className="h-4 w-4 shrink-0 text-zinc-400" />
                     <span>

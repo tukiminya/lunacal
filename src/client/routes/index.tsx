@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { ArrowRight, Clock, Globe, Shield } from "lucide-react"
+import { formatDurationBadge } from "../../shared/duration.ts"
 import { HostAvatar } from "../components/HostAvatar.tsx"
 import { LocationDisplay } from "../components/LocationDisplay.tsx"
 import { Logo } from "../components/Logo.tsx"
@@ -106,7 +107,7 @@ function PublicHomePage() {
                         </h2>
                         <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-700">
                           <Clock className="h-3 w-3 text-zinc-500" />
-                          {et.durationMinutes}分
+                          {formatDurationBadge(et.durationMinutes, et.durationOptions)}
                         </span>
                         <span
                           className={`rounded-md px-2 py-0.5 text-xs font-medium ${

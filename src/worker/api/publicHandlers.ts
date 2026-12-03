@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { LunaCalApi } from "../../shared/api.ts"
+import { resolveEffectiveDuration } from "../../shared/duration.ts"
 import { BadRequestError, ConflictError, NotFoundError } from "../../shared/errors.ts"
 import {
   dbCancelBooking,
@@ -105,6 +106,15 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           })
         }
 
+        const durationRes = resolveEffectiveDuration(eventType, query.duration)
+        if (!durationRes.ok) {
+          return yield* new BadRequestError({ message: durationRes.message })
+        }
+        const effectiveEventType = {
+          ...eventType,
+          durationMinutes: durationRes.durationMinutes
+        }
+
         const nextYear = parsedMonth.month === 12 ? parsedMonth.year + 1 : parsedMonth.year
         const nextMonth = parsedMonth.month === 12 ? 1 : parsedMonth.month + 1
         const rangeStart = new Date(
@@ -123,7 +133,7 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
 
         const availableDates = computeAvailableDatesForAttendeeMonth(
           {
-            eventType,
+            eventType: effectiveEventType,
             hostTimezone: host.timezone,
             rules,
             overrides,
@@ -169,6 +179,15 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           })
         }
 
+        const durationRes = resolveEffectiveDuration(eventType, query.duration)
+        if (!durationRes.ok) {
+          return yield* new BadRequestError({ message: durationRes.message })
+        }
+        const effectiveEventType = {
+          ...eventType,
+          durationMinutes: durationRes.durationMinutes
+        }
+
         const nextYmd = addDaysYmd(query.date, 1)
         const parsedNext = parseYmd(nextYmd)!
         const rangeStart = new Date(
@@ -202,7 +221,7 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
 
         const slots = computeSlotsForAttendeeDate(
           {
-            eventType,
+            eventType: effectiveEventType,
             hostTimezone: host.timezone,
             rules,
             overrides,
@@ -268,6 +287,16 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
           })
         }
 
+        const durationRes = resolveEffectiveDuration(eventType, payload.durationMinutes)
+        if (!durationRes.ok) {
+          return yield* new BadRequestError({ message: durationRes.message })
+        }
+        const effectiveDuration = durationRes.durationMinutes
+        const effectiveEventType = {
+          ...eventType,
+          durationMinutes: effectiveDuration
+        }
+
         const rangeStart = new Date(startDate.getTime() - DAY_MS)
         const rangeEnd = new Date(startDate.getTime() + DAY_MS)
         const [d1Bookings, googleBusy] = yield* Effect.all([
@@ -278,7 +307,7 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
 
         const bookable = isExactSlotBookable(
           {
-            eventType,
+            eventType: effectiveEventType,
             hostTimezone: host.timezone,
             rules,
             overrides,
@@ -295,13 +324,14 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
         }
 
         const startMs = startDate.getTime()
-        const endMs = startMs + eventType.durationMinutes * MINUTE_MS
+        const endMs = startMs + effectiveDuration * MINUTE_MS
         const blockedStartMs = startMs - eventType.bufferBeforeMinutes * MINUTE_MS
         const blockedEndMs = endMs + eventType.bufferAfterMinutes * MINUTE_MS
         const initialStatus = eventType.requiresApproval ? "pending" : "confirmed"
 
         const created = yield* dbCreateBookingAtomic({
           eventType,
+          durationMinutes: effectiveDuration,
           host,
           attendeeName,
           attendeeEmail,
@@ -427,9 +457,15 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
         ])
         const existingBookings = [...d1Bookings, ...googleBusy]
 
+        const bookedDuration = existing.eventDurationMinutes
+        const effectiveEventType = {
+          ...eventType,
+          durationMinutes: bookedDuration
+        }
+
         const bookable = isExactSlotBookable(
           {
-            eventType,
+            eventType: effectiveEventType,
             hostTimezone: host.timezone,
             rules,
             overrides,
@@ -447,7 +483,7 @@ export const PublicHandlersLive = HttpApiBuilder.group(LunaCalApi, "public", (ha
         }
 
         const startMs = startDate.getTime()
-        const endMs = startMs + eventType.durationMinutes * MINUTE_MS
+        const endMs = startMs + bookedDuration * MINUTE_MS
         const blockedStartMs = startMs - eventType.bufferBeforeMinutes * MINUTE_MS
         const blockedEndMs = endMs + eventType.bufferAfterMinutes * MINUTE_MS
         const nextStatus = eventType.requiresApproval ? "pending" : "confirmed"
