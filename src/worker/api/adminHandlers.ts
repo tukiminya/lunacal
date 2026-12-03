@@ -9,21 +9,27 @@ import {
   dbApproveBooking,
   dbCancelBooking,
   dbCountBookingsForEventType,
+  dbCountEventTypesForSchedule,
+  dbCreateAvailabilitySchedule,
   dbCreateEventType,
+  dbDeleteAvailabilitySchedule,
   dbDeleteDateOverride,
   dbDeleteEventType,
   dbDeleteGoogleAccount,
+  dbGetAvailabilityScheduleById,
   dbGetBookingById,
+  dbGetDefaultAvailabilityScheduleId,
   dbGetEventTypeById,
   dbGetEventTypeBySlug,
   dbGetHostSettings,
-  dbListAvailabilityRules,
+  dbListAvailabilitySchedules,
   dbListBookings,
   dbListDateOverrides,
   dbListEventTypes,
   dbListGoogleAccounts,
-  dbReplaceAvailabilityRules,
+  dbReplaceScheduleRules,
   dbRequestRescheduleBooking,
+  dbUpdateAvailabilitySchedule,
   dbUpdateEventType,
   dbUpdateGoogleAccountSettings,
   dbUpdateGoogleCalendar,
@@ -220,6 +226,16 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           })
         }
 
+        const scheduleId = payload.availabilityScheduleId?.trim()
+          ? payload.availabilityScheduleId.trim()
+          : yield* dbGetDefaultAvailabilityScheduleId()
+        const schedule = yield* dbGetAvailabilityScheduleById(scheduleId)
+        if (!schedule) {
+          return yield* new BadRequestError({
+            message: "指定された受付時間スケジュールが見つかりません。"
+          })
+        }
+
         return yield* dbCreateEventType({
           slug,
           title,
@@ -236,6 +252,7 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           color,
           allowWeekends: payload.allowWeekends,
           requiresApproval: payload.requiresApproval,
+          availabilityScheduleId: schedule.id,
           isActive: payload.isActive
         })
       })
@@ -313,6 +330,18 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           }
         }
 
+        let nextScheduleId = existing.availabilityScheduleId
+        if (payload.availabilityScheduleId !== undefined) {
+          const candidateId = payload.availabilityScheduleId.trim()
+          const sched = yield* dbGetAvailabilityScheduleById(candidateId)
+          if (!sched) {
+            return yield* new BadRequestError({
+              message: "指定された受付時間スケジュールが見つかりません。"
+            })
+          }
+          nextScheduleId = sched.id
+        }
+
         return yield* dbUpdateEventType(existing, {
           ...payload,
           slug: nextSlug,
@@ -321,6 +350,7 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
           durationOptions: durationOptRes.options,
           locationType: nextLocationType,
           location: locResult.location,
+          availabilityScheduleId: nextScheduleId,
           color: nextColor
         })
       })
@@ -346,19 +376,108 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
     )
     .handle("getAvailability", () =>
       Effect.gen(function* () {
-        const [host, rules, overrides] = yield* Effect.all([
+        const [host, schedules, overrides] = yield* Effect.all([
           dbGetHostSettings(),
-          dbListAvailabilityRules(),
+          dbListAvailabilitySchedules(),
           dbListDateOverrides()
         ])
         return {
           timezone: host.timezone,
-          rules,
+          schedules,
           overrides
         }
       })
     )
-    .handle("replaceAvailabilityRules", ({ payload }) =>
+    .handle("createAvailabilitySchedule", ({ payload }) =>
+      Effect.gen(function* () {
+        const name = payload.name.trim()
+        if (!name || name.length > 80) {
+          return yield* new BadRequestError({
+            message: "スケジュール名を1〜80文字で入力してください。"
+          })
+        }
+        const rules = payload.rules ?? [
+          { dayOfWeek: 1, startTime: "09:00", endTime: "18:00" },
+          { dayOfWeek: 2, startTime: "09:00", endTime: "18:00" },
+          { dayOfWeek: 3, startTime: "09:00", endTime: "18:00" },
+          { dayOfWeek: 4, startTime: "09:00", endTime: "18:00" },
+          { dayOfWeek: 5, startTime: "09:00", endTime: "18:00" }
+        ]
+        for (const rule of rules) {
+          if (!Number.isInteger(rule.dayOfWeek) || rule.dayOfWeek < 0 || rule.dayOfWeek > 6) {
+            return yield* new BadRequestError({
+              message: "曜日は0(日)〜6(土)の範囲で指定してください。"
+            })
+          }
+          const startMin = parseHm(rule.startTime)
+          const endMin = parseHm(rule.endTime)
+          if (startMin === null || endMin === null || endMin <= startMin) {
+            return yield* new BadRequestError({
+              message: `時間帯 (${rule.startTime} - ${rule.endTime}) が不正です。開始時刻は終了時刻より前にしてください。`
+            })
+          }
+        }
+        return yield* dbCreateAvailabilitySchedule({
+          name,
+          isDefault: Boolean(payload.isDefault),
+          rules
+        })
+      })
+    )
+    .handle("updateAvailabilitySchedule", ({ params, payload }) =>
+      Effect.gen(function* () {
+        const existing = yield* dbGetAvailabilityScheduleById(params.id)
+        if (!existing) {
+          return yield* new NotFoundError({
+            message: "指定された受付時間スケジュールが見つかりません。"
+          })
+        }
+        let nextName: string | undefined
+        if (payload.name !== undefined) {
+          const trimmed = payload.name.trim()
+          if (!trimmed || trimmed.length > 80) {
+            return yield* new BadRequestError({
+              message: "スケジュール名を1〜80文字で入力してください。"
+            })
+          }
+          nextName = trimmed
+        }
+        const updated = yield* dbUpdateAvailabilitySchedule(params.id, {
+          name: nextName,
+          isDefault: payload.isDefault
+        })
+        if (!updated) {
+          return yield* new NotFoundError({
+            message: "指定された受付時間スケジュールが見つかりません。"
+          })
+        }
+        return updated
+      })
+    )
+    .handle("deleteAvailabilitySchedule", ({ params }) =>
+      Effect.gen(function* () {
+        const existing = yield* dbGetAvailabilityScheduleById(params.id)
+        if (!existing) {
+          return yield* new NotFoundError({
+            message: "指定された受付時間スケジュールが見つかりません。"
+          })
+        }
+        if (existing.isDefault) {
+          return yield* new ConflictError({
+            message: "デフォルトの受付時間スケジュールは削除できません。別のスケジュールをデフォルトに設定してから削除してください。"
+          })
+        }
+        const usedCount = yield* dbCountEventTypesForSchedule(params.id)
+        if (usedCount > 0) {
+          return yield* new ConflictError({
+            message: `この受付時間スケジュールは ${usedCount} 件の予約メニューで使用されているため削除できません。`
+          })
+        }
+        yield* dbDeleteAvailabilitySchedule(params.id)
+        return { deleted: true }
+      })
+    )
+    .handle("replaceScheduleRules", ({ params, payload }) =>
       Effect.gen(function* () {
         for (const rule of payload.rules) {
           if (!Number.isInteger(rule.dayOfWeek) || rule.dayOfWeek < 0 || rule.dayOfWeek > 6) {
@@ -374,7 +493,13 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
             })
           }
         }
-        return yield* dbReplaceAvailabilityRules(payload.rules)
+        const updated = yield* dbReplaceScheduleRules(params.id, payload.rules)
+        if (!updated) {
+          return yield* new NotFoundError({
+            message: "指定された受付時間スケジュールが見つかりません。"
+          })
+        }
+        return updated
       })
     )
     .handle("upsertDateOverride", ({ payload }) =>

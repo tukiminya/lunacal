@@ -14,6 +14,7 @@
 - **Cloudflare D1** (予約・イベント・受付時間・Google カレンダー連携情報)
 - **Cloudflare KV** (`OAUTH_KV`: Google OAuth 2.0 の一時的な `state` / PKCE `codeVerifier` 管理)
 - **Cloudflare R2 + Cloudflare Images Binding** (`AVATARS_BUCKET` / `IMAGES`: アイコン画像を 512×512 の AVIF へ圧縮し、圧縮後の画像のみ R2 に保存・配信)
+- **Cloudflare Workers AI** (`AI`: Google Calendar の前後予定からおすすめ予約時間帯を提示)
 - **Cloudflare Access** (`Cf-Access-Jwt-Assertion` / `CF_Authorization` JWT を JWKS で検証)
 - **Better Auth OAuth2 (`@better-auth/core/oauth2`)** (Google OAuth 2.0 + PKCE + トークンリフレッシュ)
 
@@ -26,8 +27,8 @@
 
 ### 管理画面 (`/admin`, Cloudflare Access 保護)
 - `/admin` — 予約一覧（今後の予約 / 承認待ち / リスケ依頼中 / 過去の予約 / キャンセル済み / すべて）と承認・リスケ依頼・キャンセル管理
-- `/admin/event-types` — 予約メニューの作成・編集・公開/非公開切替・**会議場所（Google Meet / URL / Plain Text、Discord/Slack ロゴ自動表示）**・**承認制（Approved 待ち）設定**・**平日限定 / 休日も予約可の設定**・削除・URL コピー
-- `/admin/availability` — 曜日ごとの複数時間帯設定と特定日の例外設定（終日休み / 特別受付時間）
+- `/admin/event-types` — 予約メニューの作成・編集・公開/非公開切替・**会議場所（Google Meet / URL / Plain Text、Discord/Slack ロゴ自動表示）**・**Dynamic 所要時間**・**使用する受付時間スケジュール選択**・**承認制（Approved 待ち）設定**・**平日限定 / 休日も予約可の設定**・削除・URL コピー
+- `/admin/availability` — **複数の受付時間スケジュール管理**（曜日ごとの複数時間帯・一括適用・曜日コピー）と特定日の例外設定（終日休み / 特別受付時間）
 - `/admin/calendars` — **Google Calendar 複数アカウント連携**（アカウント追加、カレンダーごとの重複チェック ON/OFF、新規予約の書き込み先アカウント/カレンダー選択、再同期、連携解除）
 - `/admin/settings` — プロフィールアイコン（AVIF 自動圧縮・R2 保存）・表示名・自己紹介・基準タイムゾーン設定
 

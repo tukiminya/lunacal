@@ -19,10 +19,12 @@ import {
   AvailabilityRule,
   AvailabilityRuleInput,
   AvailabilitySchedule,
+  AvailabilityScheduleItem,
   AvailableDatesResponse,
   BookingDetail,
   BookingFilter,
   CancelBookingPayload,
+  CreateAvailabilitySchedulePayload,
   CreateBookingPayload,
   CreateEventTypePayload,
   DateOverride,
@@ -35,9 +37,11 @@ import {
   HostSettings,
   PublicEventTypeResponse,
   PublicProfileResponse,
+  RecommendedSlotsResponse,
   RequestReschedulePayload,
   RescheduleBookingPayload,
   SlotsResponse,
+  UpdateAvailabilitySchedulePayload,
   UpdateEventTypePayload,
   UpdateGoogleAccountPayload,
   UpdateGoogleCalendarPayload,
@@ -85,6 +89,16 @@ const PublicGroup = HttpApiGroup.make("public")
         duration: Schema.optional(Schema.String)
       },
       success: SlotsResponse,
+      error: [BadRequestError, NotFoundError, InternalError]
+    }),
+    HttpApiEndpoint.get("getRecommendedSlots", "/public/event-types/:slug/recommended-slots", {
+      params: { slug: Schema.String },
+      query: {
+        date: Schema.String,
+        timezone: Schema.String,
+        duration: Schema.optional(Schema.String)
+      },
+      success: RecommendedSlotsResponse,
       error: [BadRequestError, NotFoundError, InternalError]
     }),
     HttpApiEndpoint.post("createBooking", "/public/bookings", {
@@ -153,12 +167,29 @@ const AdminGroup = HttpApiGroup.make("admin")
       success: AvailabilitySchedule,
       error: [InternalError]
     }),
-    HttpApiEndpoint.put("replaceAvailabilityRules", "/admin/availability/rules", {
+    HttpApiEndpoint.post("createAvailabilitySchedule", "/admin/availability/schedules", {
+      payload: CreateAvailabilitySchedulePayload,
+      success: AvailabilityScheduleItem.pipe(HttpApiSchema.status(201)),
+      error: [BadRequestError, InternalError]
+    }),
+    HttpApiEndpoint.patch("updateAvailabilitySchedule", "/admin/availability/schedules/:id", {
+      params: { id: Schema.String },
+      payload: UpdateAvailabilitySchedulePayload,
+      success: AvailabilityScheduleItem,
+      error: [BadRequestError, NotFoundError, InternalError]
+    }),
+    HttpApiEndpoint.delete("deleteAvailabilitySchedule", "/admin/availability/schedules/:id", {
+      params: { id: Schema.String },
+      success: DeletedResponse,
+      error: [NotFoundError, ConflictError, InternalError]
+    }),
+    HttpApiEndpoint.put("replaceScheduleRules", "/admin/availability/schedules/:id/rules", {
+      params: { id: Schema.String },
       payload: Schema.Struct({
         rules: Schema.Array(AvailabilityRuleInput)
       }),
       success: Schema.Array(AvailabilityRule),
-      error: [BadRequestError, InternalError]
+      error: [BadRequestError, NotFoundError, InternalError]
     }),
     HttpApiEndpoint.put("upsertDateOverride", "/admin/availability/overrides", {
       payload: UpsertDateOverridePayload,

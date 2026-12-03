@@ -475,20 +475,25 @@ async function queryFreeBusy(
   return intervals
 }
 
+export interface GoogleBusyFetchResult {
+  readonly connected: boolean
+  readonly busy: ReadonlyArray<ExistingBookingInterval>
+}
+
 /**
  * Fetches busy time intervals across ALL connected Google accounts whose
- * calendars have `check_conflicts = 1`.
+ * calendars have `check_conflicts = 1`, along with connection status.
  */
-export const fetchAllGoogleBusyIntervals = (
+export const fetchAllGoogleBusyIntervalsWithStatus = (
   rangeStartIso: string,
   rangeEndIso: string
-): Effect.Effect<ReadonlyArray<ExistingBookingInterval>, never, WorkerEnv> =>
+): Effect.Effect<GoogleBusyFetchResult, never, WorkerEnv> =>
   Effect.gen(function* () {
     const accountsWithCalendars = yield* dbListGoogleAccountsWithConflictCalendars().pipe(
       Effect.catch(() => Effect.succeed([] as const))
     )
     if (accountsWithCalendars.length === 0) {
-      return []
+      return { connected: false, busy: [] }
     }
 
     const perAccountResults = yield* Effect.all(
@@ -512,8 +517,21 @@ export const fetchAllGoogleBusyIntervals = (
       { concurrency: "unbounded" }
     )
 
-    return perAccountResults.flat()
+    return {
+      connected: true,
+      busy: perAccountResults.flat()
+    }
   })
+
+/**
+ * Fetches busy time intervals across ALL connected Google accounts whose
+ * calendars have `check_conflicts = 1`.
+ */
+export const fetchAllGoogleBusyIntervals = (
+  rangeStartIso: string,
+  rangeEndIso: string
+): Effect.Effect<ReadonlyArray<ExistingBookingInterval>, never, WorkerEnv> =>
+  fetchAllGoogleBusyIntervalsWithStatus(rangeStartIso, rangeEndIso).pipe(Effect.map((r) => r.busy))
 
 /**
  * Writes a newly confirmed booking to the designated Google Calendar write target (best-effort).

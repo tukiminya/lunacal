@@ -49,6 +49,7 @@ interface EventTypeFormState {
   color: string
   allowWeekends: boolean
   requiresApproval: boolean
+  availabilityScheduleId: string
   isActive: boolean
 }
 
@@ -68,6 +69,7 @@ const DEFAULT_FORM: EventTypeFormState = {
   color: "#18181b",
   allowWeekends: false,
   requiresApproval: false,
+  availabilityScheduleId: "sched_default",
   isActive: true
 }
 
@@ -94,6 +96,16 @@ function AdminEventTypesPage() {
     queryKey: ["admin", "event-types"],
     queryFn: () => runApi((client) => client.admin.listEventTypes())
   })
+
+  const availabilityQuery = useQuery({
+    queryKey: ["admin", "availability"],
+    queryFn: () => runApi((client) => client.admin.getAvailability())
+  })
+
+  const schedules = availabilityQuery.data?.schedules ?? []
+  const defaultScheduleId =
+    schedules.find((s) => s.isDefault)?.id ?? schedules[0]?.id ?? "sched_default"
+  const scheduleNameById = new Map(schedules.map((s) => [s.id, s.name]))
 
   const createMutation = useMutation({
     mutationFn: (payload: EventTypeFormState) =>
@@ -142,7 +154,10 @@ function AdminEventTypesPage() {
 
   const openCreateModal = () => {
     setEditing(null)
-    setForm(DEFAULT_FORM)
+    setForm({
+      ...DEFAULT_FORM,
+      availabilityScheduleId: defaultScheduleId
+    })
     setUseDynamicDuration(false)
     setCustomDurationInput("")
     setFormError(null)
@@ -167,6 +182,7 @@ function AdminEventTypesPage() {
       color: et.color,
       allowWeekends: et.allowWeekends,
       requiresApproval: et.requiresApproval,
+      availabilityScheduleId: et.availabilityScheduleId,
       isActive: et.isActive
     })
     setUseDynamicDuration(et.durationOptions.length >= 2)
@@ -377,7 +393,8 @@ function AdminEventTypesPage() {
                       </div>
                     )}
                     <p className="mt-2 text-xs text-zinc-400">
-                      間隔: {et.slotIntervalMinutes}分 / バッファ: 前{et.bufferBeforeMinutes}分・後
+                      受付時間: {scheduleNameById.get(et.availabilityScheduleId) ?? "基本スケジュール"}{" "}
+                      / 間隔: {et.slotIntervalMinutes}分 / バッファ: 前{et.bufferBeforeMinutes}分・後
                       {et.bufferAfterMinutes}分 / 最短受付: {et.minNoticeMinutes}分前 / 最大
                       {et.maxDaysAhead}日先
                     </p>
@@ -832,6 +849,33 @@ function AdminEventTypesPage() {
                     className="mt-1 w-full rounded-lg border border-zinc-300 px-3 py-2 text-sm outline-none focus:border-zinc-900"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-zinc-700">
+                  使用する受付時間スケジュール
+                </label>
+                <select
+                  value={form.availabilityScheduleId}
+                  onChange={(e) =>
+                    setForm((prev) => ({ ...prev, availabilityScheduleId: e.target.value }))
+                  }
+                  className="mt-1.5 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-zinc-900"
+                >
+                  {schedules.length === 0 ? (
+                    <option value={form.availabilityScheduleId}>基本スケジュール</option>
+                  ) : (
+                    schedules.map((sched) => (
+                      <option key={sched.id} value={sched.id}>
+                        {sched.name}
+                        {sched.isDefault ? "（デフォルト）" : ""}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  「受付時間」ページで作成した複数のスケジュールから選択できます。
+                </p>
               </div>
 
               <div>

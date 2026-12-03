@@ -44,6 +44,7 @@ export const EventType = Schema.Struct({
   color: Schema.String,
   allowWeekends: Schema.Boolean,
   requiresApproval: Schema.Boolean,
+  availabilityScheduleId: Schema.String,
   isActive: Schema.Boolean,
   createdAt: Schema.String,
   updatedAt: Schema.String
@@ -66,6 +67,7 @@ export const CreateEventTypePayload = Schema.Struct({
   color: Schema.String,
   allowWeekends: Schema.Boolean,
   requiresApproval: Schema.Boolean,
+  availabilityScheduleId: Schema.optional(Schema.String),
   isActive: Schema.Boolean
 })
 export type CreateEventTypePayload = typeof CreateEventTypePayload.Type
@@ -86,6 +88,7 @@ export const UpdateEventTypePayload = Schema.Struct({
   color: Schema.optional(Schema.String),
   allowWeekends: Schema.optional(Schema.Boolean),
   requiresApproval: Schema.optional(Schema.Boolean),
+  availabilityScheduleId: Schema.optional(Schema.String),
   isActive: Schema.optional(Schema.Boolean)
 })
 export type UpdateEventTypePayload = typeof UpdateEventTypePayload.Type
@@ -124,9 +127,32 @@ export const UpsertDateOverridePayload = Schema.Struct({
 })
 export type UpsertDateOverridePayload = typeof UpsertDateOverridePayload.Type
 
+export const AvailabilityScheduleItem = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  isDefault: Schema.Boolean,
+  rules: Schema.Array(AvailabilityRule),
+  createdAt: Schema.String,
+  updatedAt: Schema.String
+})
+export type AvailabilityScheduleItem = typeof AvailabilityScheduleItem.Type
+
+export const CreateAvailabilitySchedulePayload = Schema.Struct({
+  name: Schema.String,
+  isDefault: Schema.optional(Schema.Boolean),
+  rules: Schema.optional(Schema.Array(AvailabilityRuleInput))
+})
+export type CreateAvailabilitySchedulePayload = typeof CreateAvailabilitySchedulePayload.Type
+
+export const UpdateAvailabilitySchedulePayload = Schema.Struct({
+  name: Schema.optional(Schema.String),
+  isDefault: Schema.optional(Schema.Boolean)
+})
+export type UpdateAvailabilitySchedulePayload = typeof UpdateAvailabilitySchedulePayload.Type
+
 export const AvailabilitySchedule = Schema.Struct({
   timezone: Schema.String,
-  rules: Schema.Array(AvailabilityRule),
+  schedules: Schema.Array(AvailabilityScheduleItem),
   overrides: Schema.Array(DateOverride)
 })
 export type AvailabilitySchedule = typeof AvailabilitySchedule.Type
@@ -164,6 +190,18 @@ export const SlotsResponse = Schema.Struct({
   slots: Schema.Array(TimeSlot)
 })
 export type SlotsResponse = typeof SlotsResponse.Type
+
+export const RecommendedSlot = Schema.Struct({
+  startAt: Schema.String,
+  reason: Schema.String
+})
+export type RecommendedSlot = typeof RecommendedSlot.Type
+
+export const RecommendedSlotsResponse = Schema.Struct({
+  enabled: Schema.Boolean,
+  recommendations: Schema.Array(RecommendedSlot)
+})
+export type RecommendedSlotsResponse = typeof RecommendedSlotsResponse.Type
 
 export const BookingStatus = Schema.Literals([
   "pending",

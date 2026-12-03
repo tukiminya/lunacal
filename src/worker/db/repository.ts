@@ -8,6 +8,7 @@ import { InternalError } from "../../shared/errors.ts"
 import type {
   AvailabilityRule,
   AvailabilityRuleInput,
+  AvailabilityScheduleItem,
   BookingDetail,
   BookingFilter,
   BookingStatus,
@@ -52,13 +53,23 @@ interface EventTypeRow {
   readonly color: string
   readonly allow_weekends: number
   readonly requires_approval: number
+  readonly availability_schedule_id?: string | null
   readonly is_active: number
+  readonly created_at: string
+  readonly updated_at: string
+}
+
+interface AvailabilityScheduleRow {
+  readonly id: string
+  readonly name: string
+  readonly is_default: number
   readonly created_at: string
   readonly updated_at: string
 }
 
 interface AvailabilityRuleRow {
   readonly id: string
+  readonly schedule_id: string
   readonly day_of_week: number
   readonly start_time: string
   readonly end_time: string
@@ -180,6 +191,7 @@ function mapEventType(row: EventTypeRow): EventType {
     color: row.color,
     allowWeekends: row.allow_weekends === 1,
     requiresApproval: (row.requires_approval ?? 0) === 1,
+    availabilityScheduleId: row.availability_schedule_id || "sched_default",
     isActive: row.is_active === 1,
     createdAt: row.created_at,
     updatedAt: row.updated_at
@@ -457,6 +469,7 @@ export const dbCreateEventType = (input: {
   readonly color: string
   readonly allowWeekends: boolean
   readonly requiresApproval: boolean
+  readonly availabilityScheduleId: string
   readonly isActive: boolean
 }): Effect.Effect<EventType, InternalError, WorkerEnv> =>
   withSql((sql) =>
@@ -470,14 +483,14 @@ export const dbCreateEventType = (input: {
           duration_minutes, duration_options, slot_interval_minutes,
           buffer_before_minutes, buffer_after_minutes,
           min_notice_minutes, max_days_ahead,
-          location_type, location, color, allow_weekends, requires_approval, is_active,
+          location_type, location, color, allow_weekends, requires_approval, availability_schedule_id, is_active,
           created_at, updated_at
         ) VALUES (
           ${id}, ${input.slug}, ${input.title}, ${input.description},
           ${input.durationMinutes}, ${durationOptionsJson}, ${input.slotIntervalMinutes},
           ${input.bufferBeforeMinutes}, ${input.bufferAfterMinutes},
           ${input.minNoticeMinutes}, ${input.maxDaysAhead},
-          ${input.locationType}, ${input.location}, ${input.color}, ${input.allowWeekends ? 1 : 0}, ${input.requiresApproval ? 1 : 0}, ${input.isActive ? 1 : 0},
+          ${input.locationType}, ${input.location}, ${input.color}, ${input.allowWeekends ? 1 : 0}, ${input.requiresApproval ? 1 : 0}, ${input.availabilityScheduleId}, ${input.isActive ? 1 : 0},
           ${nowIso}, ${nowIso}
         )
       `
@@ -509,6 +522,8 @@ export const dbUpdateEventType = (
       const color = patch.color ?? existing.color
       const allowWeekends = patch.allowWeekends ?? existing.allowWeekends
       const requiresApproval = patch.requiresApproval ?? existing.requiresApproval
+      const availabilityScheduleId =
+        patch.availabilityScheduleId ?? existing.availabilityScheduleId
       const isActive = patch.isActive ?? existing.isActive
 
       yield* sql`
@@ -528,6 +543,7 @@ export const dbUpdateEventType = (
           color = ${color},
           allow_weekends = ${allowWeekends ? 1 : 0},
           requires_approval = ${requiresApproval ? 1 : 0},
+          availability_schedule_id = ${availabilityScheduleId},
           is_active = ${isActive ? 1 : 0},
           updated_at = ${nowIso}
         WHERE id = ${existing.id}
@@ -563,41 +579,278 @@ export const dbDeleteEventType = (
     })
   )
 
-export const dbListAvailabilityRules = (): Effect.Effect<
-  ReadonlyArray<AvailabilityRule>,
+export const dbListAvailabilitySchedules = (): Effect.Effect<
+  ReadonlyArray<AvailabilityScheduleItem>,
   InternalError,
   WorkerEnv
 > =>
   withSql((sql) =>
     Effect.gen(function* () {
-      const rows = yield* sql<AvailabilityRuleRow>`
-        SELECT id, day_of_week, start_time, end_time
+      let schedRows = yield* sql<AvailabilityScheduleRow>`
+        SELECT id, name, is_default, created_at, updated_at
+        FROM availability_schedules
+        ORDER BY is_default DESC, created_at ASC
+      `
+      if (schedRows.length === 0) {
+        const nowIso = new Date().toISOString()
+        yield* sql`
+          INSERT OR IGNORE INTO availability_schedules (id, name, is_default, created_at, updated_at)
+          VALUES ('sched_default', '基本スケジュール', 1, ${nowIso}, ${nowIso})
+        `
+        schedRows = yield* sql<AvailabilityScheduleRow>`
+          SELECT id, name, is_default, created_at, updated_at
+          FROM availability_schedules
+          ORDER BY is_default DESC, created_at ASC
+        `
+      }
+      const ruleRows = yield* sql<AvailabilityRuleRow>`
+        SELECT id, schedule_id, day_of_week, start_time, end_time
         FROM availability_rules
+        ORDER BY day_of_week ASC, start_time ASC
+      `
+      const rulesBySchedule = new Map<string, Array<AvailabilityRule>>()
+      for (const row of ruleRows) {
+        const list = rulesBySchedule.get(row.schedule_id) ?? []
+        list.push(mapAvailabilityRule(row))
+        rulesBySchedule.set(row.schedule_id, list)
+      }
+      return schedRows.map((s) => ({
+        id: s.id,
+        name: s.name,
+        isDefault: s.is_default === 1,
+        rules: rulesBySchedule.get(s.id) ?? [],
+        createdAt: s.created_at,
+        updatedAt: s.updated_at
+      }))
+    })
+  )
+
+export const dbGetAvailabilityScheduleById = (
+  id: string
+): Effect.Effect<AvailabilityScheduleItem | null, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const schedRows = yield* sql<AvailabilityScheduleRow>`
+        SELECT id, name, is_default, created_at, updated_at
+        FROM availability_schedules
+        WHERE id = ${id}
+        LIMIT 1
+      `
+      const sched = schedRows[0]
+      if (!sched) return null
+      const ruleRows = yield* sql<AvailabilityRuleRow>`
+        SELECT id, schedule_id, day_of_week, start_time, end_time
+        FROM availability_rules
+        WHERE schedule_id = ${id}
+        ORDER BY day_of_week ASC, start_time ASC
+      `
+      return {
+        id: sched.id,
+        name: sched.name,
+        isDefault: sched.is_default === 1,
+        rules: ruleRows.map(mapAvailabilityRule),
+        createdAt: sched.created_at,
+        updatedAt: sched.updated_at
+      }
+    })
+  )
+
+export const dbGetDefaultAvailabilityScheduleId = (): Effect.Effect<
+  string,
+  InternalError,
+  WorkerEnv
+> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const rows = yield* sql<{ readonly id: string }>`
+        SELECT id FROM availability_schedules
+        ORDER BY is_default DESC, created_at ASC
+        LIMIT 1
+      `
+      if (rows[0]?.id) return rows[0].id
+      const nowIso = new Date().toISOString()
+      yield* sql`
+        INSERT OR IGNORE INTO availability_schedules (id, name, is_default, created_at, updated_at)
+        VALUES ('sched_default', '基本スケジュール', 1, ${nowIso}, ${nowIso})
+      `
+      return "sched_default"
+    })
+  )
+
+export const dbCreateAvailabilitySchedule = (input: {
+  readonly name: string
+  readonly isDefault: boolean
+  readonly rules: ReadonlyArray<AvailabilityRuleInput>
+}): Effect.Effect<AvailabilityScheduleItem, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const id = generateId("sched")
+      const nowIso = new Date().toISOString()
+      const statements: Array<Statement.Statement<any>> = []
+      if (input.isDefault) {
+        statements.push(sql`UPDATE availability_schedules SET is_default = 0`)
+      }
+      statements.push(sql`
+        INSERT INTO availability_schedules (id, name, is_default, created_at, updated_at)
+        VALUES (${id}, ${input.name}, ${input.isDefault ? 1 : 0}, ${nowIso}, ${nowIso})
+      `)
+      for (const r of input.rules) {
+        const ruleId = generateId("avail")
+        statements.push(sql`
+          INSERT INTO availability_rules (id, schedule_id, day_of_week, start_time, end_time)
+          VALUES (${ruleId}, ${id}, ${r.dayOfWeek}, ${r.startTime}, ${r.endTime})
+        `)
+      }
+      yield* sql.batch(statements)
+      const ruleRows = yield* sql<AvailabilityRuleRow>`
+        SELECT id, schedule_id, day_of_week, start_time, end_time
+        FROM availability_rules
+        WHERE schedule_id = ${id}
+        ORDER BY day_of_week ASC, start_time ASC
+      `
+      return {
+        id,
+        name: input.name,
+        isDefault: input.isDefault,
+        rules: ruleRows.map(mapAvailabilityRule),
+        createdAt: nowIso,
+        updatedAt: nowIso
+      }
+    })
+  )
+
+export const dbUpdateAvailabilitySchedule = (
+  id: string,
+  patch: { readonly name?: string; readonly isDefault?: boolean }
+): Effect.Effect<AvailabilityScheduleItem | null, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const existingRows = yield* sql<AvailabilityScheduleRow>`
+        SELECT id, name, is_default, created_at, updated_at
+        FROM availability_schedules
+        WHERE id = ${id}
+        LIMIT 1
+      `
+      const existing = existingRows[0]
+      if (!existing) return null
+
+      const nowIso = new Date().toISOString()
+      const nextName = patch.name ?? existing.name
+      const nextDefault = patch.isDefault !== undefined ? patch.isDefault : existing.is_default === 1
+
+      const statements: Array<Statement.Statement<any>> = []
+      if (patch.isDefault === true) {
+        statements.push(sql`UPDATE availability_schedules SET is_default = 0`)
+      }
+      statements.push(sql`
+        UPDATE availability_schedules SET
+          name = ${nextName},
+          is_default = ${nextDefault ? 1 : 0},
+          updated_at = ${nowIso}
+        WHERE id = ${id}
+      `)
+      yield* sql.batch(statements)
+
+      const ruleRows = yield* sql<AvailabilityRuleRow>`
+        SELECT id, schedule_id, day_of_week, start_time, end_time
+        FROM availability_rules
+        WHERE schedule_id = ${id}
+        ORDER BY day_of_week ASC, start_time ASC
+      `
+      return {
+        id: existing.id,
+        name: nextName,
+        isDefault: nextDefault,
+        rules: ruleRows.map(mapAvailabilityRule),
+        createdAt: existing.created_at,
+        updatedAt: nowIso
+      }
+    })
+  )
+
+export const dbCountEventTypesForSchedule = (
+  scheduleId: string
+): Effect.Effect<number, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const rows = yield* sql<{ readonly cnt: number }>`
+        SELECT COUNT(*) as cnt FROM event_types WHERE availability_schedule_id = ${scheduleId}
+      `
+      return rows[0]?.cnt ?? 0
+    })
+  )
+
+export const dbDeleteAvailabilitySchedule = (
+  id: string
+): Effect.Effect<boolean, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const existing = yield* sql<{ readonly id: string }>`
+        SELECT id FROM availability_schedules WHERE id = ${id} LIMIT 1
+      `
+      if (existing.length === 0) return false
+      yield* sql.batch([
+        sql`DELETE FROM availability_rules WHERE schedule_id = ${id}`,
+        sql`DELETE FROM availability_schedules WHERE id = ${id}`
+      ])
+      return true
+    })
+  )
+
+export const dbListAvailabilityRulesForSchedule = (
+  scheduleId: string
+): Effect.Effect<ReadonlyArray<AvailabilityRule>, InternalError, WorkerEnv> =>
+  withSql((sql) =>
+    Effect.gen(function* () {
+      const exists = yield* sql<{ readonly id: string }>`
+        SELECT id FROM availability_schedules WHERE id = ${scheduleId} LIMIT 1
+      `
+      let targetId = scheduleId
+      if (exists.length === 0) {
+        const def = yield* sql<{ readonly id: string }>`
+          SELECT id FROM availability_schedules
+          ORDER BY is_default DESC, created_at ASC
+          LIMIT 1
+        `
+        targetId = def[0]?.id ?? "sched_default"
+      }
+      const rows = yield* sql<AvailabilityRuleRow>`
+        SELECT id, schedule_id, day_of_week, start_time, end_time
+        FROM availability_rules
+        WHERE schedule_id = ${targetId}
         ORDER BY day_of_week ASC, start_time ASC
       `
       return rows.map(mapAvailabilityRule)
     })
   )
 
-export const dbReplaceAvailabilityRules = (
+export const dbReplaceScheduleRules = (
+  scheduleId: string,
   rules: ReadonlyArray<AvailabilityRuleInput>
-): Effect.Effect<ReadonlyArray<AvailabilityRule>, InternalError, WorkerEnv> =>
+): Effect.Effect<ReadonlyArray<AvailabilityRule> | null, InternalError, WorkerEnv> =>
   withSql((sql) =>
     Effect.gen(function* () {
-      const statements = [
-        sql`DELETE FROM availability_rules`,
+      const exists = yield* sql<{ readonly id: string }>`
+        SELECT id FROM availability_schedules WHERE id = ${scheduleId} LIMIT 1
+      `
+      if (exists.length === 0) return null
+      const nowIso = new Date().toISOString()
+      const statements: Array<Statement.Statement<any>> = [
+        sql`DELETE FROM availability_rules WHERE schedule_id = ${scheduleId}`,
         ...rules.map((r) => {
           const id = generateId("avail")
           return sql`
-            INSERT INTO availability_rules (id, day_of_week, start_time, end_time)
-            VALUES (${id}, ${r.dayOfWeek}, ${r.startTime}, ${r.endTime})
+            INSERT INTO availability_rules (id, schedule_id, day_of_week, start_time, end_time)
+            VALUES (${id}, ${scheduleId}, ${r.dayOfWeek}, ${r.startTime}, ${r.endTime})
           `
-        })
+        }),
+        sql`UPDATE availability_schedules SET updated_at = ${nowIso} WHERE id = ${scheduleId}`
       ]
       yield* sql.batch(statements)
       const rows = yield* sql<AvailabilityRuleRow>`
-        SELECT id, day_of_week, start_time, end_time
+        SELECT id, schedule_id, day_of_week, start_time, end_time
         FROM availability_rules
+        WHERE schedule_id = ${scheduleId}
         ORDER BY day_of_week ASC, start_time ASC
       `
       return rows.map(mapAvailabilityRule)
