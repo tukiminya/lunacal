@@ -17,14 +17,14 @@
     {
       "binding": "DB",
       "database_name": "lunacal-db",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "1ae8b5de-0fb0-4f40-b134-7b5cd2ac681b",
       "migrations_dir": "migrations"
     }
   ],
   "kv_namespaces": [
     {
       "binding": "OAUTH_KV",
-      "id": "00000000000000000000000000000000"
+      "id": "2bb0afe3ec2546239bda3847da4651d2"
     }
   ],
   "images": {
