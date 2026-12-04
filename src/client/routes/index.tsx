@@ -105,15 +105,6 @@ function PublicHomePage() {
                           <Clock className="h-3 w-3 text-zinc-500" />
                           {formatDurationBadge(et.durationMinutes, et.durationOptions)}
                         </span>
-                        <span
-                          className={`rounded-md px-2 py-0.5 text-xs font-medium ${
-                            et.allowWeekends
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-amber-50 text-amber-700"
-                          }`}
-                        >
-                          {et.allowWeekends ? "土日可" : "平日限定"}
-                        </span>
                         {et.requiresApproval && (
                           <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
                             承認制

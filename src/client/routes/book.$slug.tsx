@@ -330,12 +330,6 @@ function BookingSlugPage() {
                       <span>{eventType.durationMinutes}分</span>
                     </div>
                   )}
-                  <div className="flex items-center gap-2.5">
-                    <CalendarIcon className="h-4 w-4 shrink-0 text-zinc-400" />
-                    <span>
-                      {eventType.allowWeekends ? "休日も予約可（土日含む）" : "平日限定（月〜金）"}
-                    </span>
-                  </div>
                   {eventType.requiresApproval && (
                     <div className="flex items-center gap-2.5 text-indigo-700">
                       <ShieldCheck className="h-4 w-4 shrink-0 text-indigo-500" />

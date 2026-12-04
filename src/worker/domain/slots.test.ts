@@ -12,8 +12,7 @@ const BASE_EVENT = {
   bufferBeforeMinutes: 0,
   bufferAfterMinutes: 0,
   minNoticeMinutes: 60,
-  maxDaysAhead: 30,
-  allowWeekends: true
+  maxDaysAhead: 30
 }
 
 function makeInput(overrides: Partial<SlotComputationInput> = {}): SlotComputationInput {
@@ -121,7 +120,10 @@ describe("slot calculation engine", () => {
     expect(isExactSlotBookable(input, new Date("2026-12-07T00:00:00.000Z"))).toBe(false)
   })
 
-  it("blocks weekends when allowWeekends is false and permits them when true", () => {
+  it("determines weekend availability solely from availability rules and date overrides", () => {
+    const weekdayOnlyRules = [
+      { dayOfWeek: 1, startTime: "09:00", endTime: "10:00" } // Monday
+    ]
     const rulesWithWeekend = [
       { dayOfWeek: 1, startTime: "09:00", endTime: "10:00" }, // Monday
       { dayOfWeek: 6, startTime: "10:00", endTime: "11:00" }, // Saturday
@@ -129,19 +131,29 @@ describe("slot calculation engine", () => {
     ]
 
     // 2026-12-12 is Saturday, 2026-12-13 is Sunday, 2026-12-14 is Monday
-    const weekdayOnlyInput = makeInput({
-      eventType: { ...BASE_EVENT, allowWeekends: false },
-      rules: rulesWithWeekend
-    })
-    expect(computeSlotsForAttendeeDate(weekdayOnlyInput, "2026-12-12", "Asia/Tokyo")).toEqual([])
-    expect(computeSlotsForAttendeeDate(weekdayOnlyInput, "2026-12-13", "Asia/Tokyo")).toEqual([])
-    expect(computeSlotsForAttendeeDate(weekdayOnlyInput, "2026-12-14", "Asia/Tokyo")).toHaveLength(2)
+    const noWeekendRuleInput = makeInput({ rules: weekdayOnlyRules })
+    expect(computeSlotsForAttendeeDate(noWeekendRuleInput, "2026-12-12", "Asia/Tokyo")).toEqual([])
+    expect(computeSlotsForAttendeeDate(noWeekendRuleInput, "2026-12-13", "Asia/Tokyo")).toEqual([])
+    expect(computeSlotsForAttendeeDate(noWeekendRuleInput, "2026-12-14", "Asia/Tokyo")).toHaveLength(
+      2
+    )
 
-    const weekendAllowedInput = makeInput({
-      eventType: { ...BASE_EVENT, allowWeekends: true },
-      rules: rulesWithWeekend
+    const weekendOverrideInput = makeInput({
+      rules: weekdayOnlyRules,
+      overrides: [
+        { date: "2026-12-12", isUnavailable: false, startTime: "10:00", endTime: "11:00" }
+      ]
     })
-    expect(computeSlotsForAttendeeDate(weekendAllowedInput, "2026-12-12", "Asia/Tokyo")).toHaveLength(2)
-    expect(computeSlotsForAttendeeDate(weekendAllowedInput, "2026-12-13", "Asia/Tokyo")).toHaveLength(2)
+    expect(
+      computeSlotsForAttendeeDate(weekendOverrideInput, "2026-12-12", "Asia/Tokyo")
+    ).toHaveLength(2)
+
+    const weekendRuleInput = makeInput({ rules: rulesWithWeekend })
+    expect(computeSlotsForAttendeeDate(weekendRuleInput, "2026-12-12", "Asia/Tokyo")).toHaveLength(
+      2
+    )
+    expect(computeSlotsForAttendeeDate(weekendRuleInput, "2026-12-13", "Asia/Tokyo")).toHaveLength(
+      2
+    )
   })
 })

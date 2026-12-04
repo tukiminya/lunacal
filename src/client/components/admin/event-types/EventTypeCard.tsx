@@ -110,15 +110,6 @@ export function EventTypeCard({
                   Dynamic
                 </span>
               )}
-              <span
-                className={`rounded-md px-2 py-0.5 text-xs font-medium ${
-                  eventType.allowWeekends
-                    ? "bg-emerald-50 text-emerald-700"
-                    : "bg-amber-50 text-amber-700"
-                }`}
-              >
-                {eventType.allowWeekends ? "土日可" : "平日限定"}
-              </span>
               {eventType.requiresApproval && (
                 <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
                   承認制

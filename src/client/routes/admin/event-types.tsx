@@ -150,7 +150,6 @@ function AdminEventTypesPage() {
       maxDaysAhead: et.maxDaysAhead,
       locationType: et.locationType,
       location: et.location,
-      allowWeekends: et.allowWeekends,
       requiresApproval: et.requiresApproval,
       availabilityScheduleId: et.availabilityScheduleId,
       isActive: et.isActive

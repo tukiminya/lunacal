@@ -95,7 +95,6 @@ export const handleCreateEventType = (payload: CreateEventTypePayload) =>
       maxDaysAhead: payload.maxDaysAhead,
       locationType,
       location: locResult.location,
-      allowWeekends: payload.allowWeekends,
       requiresApproval: payload.requiresApproval,
       availabilityScheduleId: schedule.id,
       isActive: payload.isActive
