@@ -23,7 +23,7 @@ import {
   dbUpdateAvailabilitySchedule,
   dbUpdateGoogleAccountSettings,
   dbUpdateGoogleCalendar,
-  dbUpdateHostAvatarKey,
+  dbUpdateHostAvatarDataUrl,
   dbUpdateHostSettings,
   dbUpsertDateOverride
 } from "../db/repository.ts"
@@ -78,20 +78,7 @@ export const AdminHandlersLive = HttpApiBuilder.group(LunaCalApi, "admin", (hand
         return yield* dbUpdateHostSettings({ name, bio, timezone })
       })
     )
-    .handle("deleteAvatar", () =>
-      Effect.gen(function* () {
-        const workerEnv = yield* WorkerEnv
-        const env = workerEnv.get()
-        const { previousAvatarKey, settings } = yield* dbUpdateHostAvatarKey("")
-        if (previousAvatarKey && env.AVATARS_BUCKET) {
-          yield* Effect.tryPromise({
-            try: () => env.AVATARS_BUCKET.delete(previousAvatarKey),
-            catch: () => undefined
-          }).pipe(Effect.ignore)
-        }
-        return settings
-      })
-    )
+    .handle("deleteAvatar", () => dbUpdateHostAvatarDataUrl(""))
     .handle("listEventTypes", () => dbListEventTypes())
     .handle("createEventType", ({ payload }) => handleCreateEventType(payload))
     .handle("reorderEventTypes", ({ payload }) => handleReorderEventTypes(payload))

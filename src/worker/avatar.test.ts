@@ -3,10 +3,13 @@ import {
   AVATAR_AVIF_QUALITY,
   AVATAR_OUTPUT_SIZE,
   AvatarCompressionError,
-  avatarKeyToPublicUrl,
+  bytesToBase64,
   compressAvatarToAvif,
+  encodeAvifToDataUrl,
   handleAvatarRequest,
-  MAX_AVATAR_UPLOAD_BYTES
+  MAX_AVATAR_COMPRESSED_BYTES,
+  MAX_AVATAR_UPLOAD_BYTES,
+  normalizeAvatarDataUrl
 } from "./avatar.ts"
 
 function createMockImagesBinding(options?: {
@@ -27,7 +30,9 @@ function createMockImagesBinding(options?: {
             if (options?.throwError) {
               throw options.throwError
             }
-            const bytes = options?.outputBytes ?? new Uint8Array([0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66])
+            const bytes =
+              options?.outputBytes ??
+              new Uint8Array([0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66])
             const ct = options?.outputContentType ?? "image/avif"
             return {
               contentType: () => ct,
@@ -49,18 +54,72 @@ function createMockImagesBinding(options?: {
   return { binding, transformSpy, outputSpy }
 }
 
-describe("avatarKeyToPublicUrl", () => {
-  it("converts valid avatar R2 key to public URL", () => {
-    expect(avatarKeyToPublicUrl("avatars/avt_0123456789abcdef.avif")).toBe(
-      "/api/public/avatar/avt_0123456789abcdef.avif"
-    )
+function createMockHostSettingsD1() {
+  let savedAvatarDataUrl = ""
+  let savedUpdatedAt = "2026-12-04T00:00:00.000Z"
+
+  const db = {
+    prepare: vi.fn((sql: string) => {
+      let bound: unknown[] = []
+      const stmt = {
+        bind: (...args: unknown[]) => {
+          bound = args
+          return stmt
+        },
+        all: async () => {
+          if (sql.includes("INSERT INTO host_settings")) {
+            savedAvatarDataUrl = String(bound[0] ?? "")
+            savedUpdatedAt = String(bound[1] ?? savedUpdatedAt)
+            return { results: [], success: true, meta: {} }
+          }
+          return {
+            results: [
+              {
+                id: 1,
+                name: "Owner",
+                bio: "Hello",
+                timezone: "Asia/Tokyo",
+                avatar_data_url: savedAvatarDataUrl,
+                updated_at: savedUpdatedAt
+              }
+            ],
+            success: true,
+            meta: {}
+          }
+        }
+      }
+      return stmt
+    })
+  } as unknown as D1Database
+
+  return {
+    db,
+    getSavedAvatarDataUrl: () => savedAvatarDataUrl
+  }
+}
+
+describe("base64 and avatar data URL helpers", () => {
+  it("encodes binary bytes (including payloads larger than 32 KiB) to AVIF data URL", () => {
+    expect(encodeAvifToDataUrl(new Uint8Array([1, 2, 3]))).toBe("data:image/avif;base64,AQID")
+
+    const large = new Uint8Array(70_000)
+    for (let i = 0; i < large.length; i += 1) {
+      large[i] = i & 0xff
+    }
+    const encoded = bytesToBase64(large)
+    expect(encoded).toBe(Buffer.from(large).toString("base64"))
   })
 
-  it("returns null for empty, invalid extension, or traversal keys", () => {
-    expect(avatarKeyToPublicUrl("")).toBeNull()
-    expect(avatarKeyToPublicUrl("avatars/avt_0123456789abcdef.png")).toBeNull()
-    expect(avatarKeyToPublicUrl("avatars/../secret.avif")).toBeNull()
-    expect(avatarKeyToPublicUrl("other/avt_0123456789abcdef.avif")).toBeNull()
+  it("accepts only valid AVIF base64 data URLs", () => {
+    const valid = encodeAvifToDataUrl(new Uint8Array([10, 20, 30, 40]))
+    expect(normalizeAvatarDataUrl(valid)).toBe(valid)
+
+    expect(normalizeAvatarDataUrl("")).toBeNull()
+    expect(normalizeAvatarDataUrl("avatars/avt_0123456789abcdef.avif")).toBeNull()
+    expect(normalizeAvatarDataUrl("data:image/png;base64,AQID")).toBeNull()
+    expect(normalizeAvatarDataUrl("data:image/avif;base64,")).toBeNull()
+    expect(normalizeAvatarDataUrl("data:image/avif;base64,not*valid")).toBeNull()
+    expect(normalizeAvatarDataUrl("data:image/avif;base64,abc")).toBeNull()
   })
 })
 
@@ -95,6 +154,17 @@ describe("compressAvatarToAvif", () => {
     )
   })
 
+  it("rejects when compressed AVIF exceeds the D1 storage size limit", async () => {
+    const { binding } = createMockImagesBinding({
+      outputBytes: new Uint8Array(MAX_AVATAR_COMPRESSED_BYTES + 1)
+    })
+
+    await expect(compressAvatarToAvif(binding, new Uint8Array([1, 2, 3]))).rejects.toMatchObject({
+      status: 400,
+      tag: "BadRequestError"
+    })
+  })
+
   it("maps ImagesError 9412 (invalid image) to 400 BadRequestError", async () => {
     const { binding } = createMockImagesBinding({
       throwError: Object.assign(new Error("Input is not an image"), { code: 9412 })
@@ -108,68 +178,58 @@ describe("compressAvatarToAvif", () => {
 })
 
 describe("handleAvatarRequest", () => {
-  it("serves AVIF from R2 with immutable cache headers and handles 304", async () => {
-    const avifBytes = new Uint8Array([10, 20, 30])
-    const bucket = {
-      get: vi.fn(async (key: string) => {
-        if (key !== "avatars/avt_0123456789abcdef.avif") return null
-        return {
-          body: new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(avifBytes)
-              controller.close()
-            }
-          }),
-          httpMetadata: { contentType: "image/avif" },
-          httpEtag: '"etag-123"'
-        }
-      })
-    } as unknown as R2Bucket
-
-    const env = { DB: {} as D1Database, AVATARS_BUCKET: bucket } as Env
+  it("ignores legacy GET /api/public/avatar/* requests", async () => {
+    const env = { DB: {} as D1Database } as Env
 
     const res = await handleAvatarRequest(
       new Request("https://example.com/api/public/avatar/avt_0123456789abcdef.avif"),
       env
     )
-    expect(res?.status).toBe(200)
-    expect(res?.headers.get("content-type")).toBe("image/avif")
-    expect(res?.headers.get("cache-control")).toContain("immutable")
-    expect(new Uint8Array(await res!.arrayBuffer())).toEqual(avifBytes)
+    expect(res).toBeNull()
+  })
 
-    const notModified = await handleAvatarRequest(
-      new Request("https://example.com/api/public/avatar/avt_0123456789abcdef.avif", {
-        headers: { "if-none-match": '"etag-123"' }
+  it("compresses uploaded image to AVIF and stores base64 data URL in D1", async () => {
+    const compressedBytes = new Uint8Array([10, 20, 30, 40])
+    const { binding } = createMockImagesBinding({ outputBytes: compressedBytes })
+    const { db, getSavedAvatarDataUrl } = createMockHostSettingsD1()
+    const env = {
+      DB: db,
+      IMAGES: binding,
+      DEV_ADMIN_EMAIL: "admin@lunacal.local"
+    } as Env
+
+    const form = new FormData()
+    form.append("file", new File([new Uint8Array([1, 2, 3, 4])], "avatar.png", { type: "image/png" }))
+
+    const res = await handleAvatarRequest(
+      new Request("https://example.com/api/admin/settings/avatar", {
+        method: "POST",
+        body: form
       }),
       env
     )
-    expect(notModified?.status).toBe(304)
+
+    expect(res?.status).toBe(200)
+    const expectedDataUrl = encodeAvifToDataUrl(compressedBytes)
+    expect(getSavedAvatarDataUrl()).toBe(expectedDataUrl)
+    const body = (await res!.json()) as { avatarUrl: string | null; name: string }
+    expect(body.avatarUrl).toBe(expectedDataUrl)
+    expect(body.name).toBe("Owner")
   })
 
-  it("rejects invalid filenames on GET with 404", async () => {
-    const bucket = { get: vi.fn() } as unknown as R2Bucket
-    const env = { DB: {} as D1Database, AVATARS_BUCKET: bucket } as Env
-
-    const res = await handleAvatarRequest(
-      new Request("https://example.com/api/public/avatar/invalid.png"),
-      env
-    )
-    expect(res?.status).toBe(404)
-    expect(bucket.get).not.toHaveBeenCalled()
-  })
-
-  it("rejects unsupported MIME types and oversized files before calling Images/R2", async () => {
+  it("rejects unsupported MIME types and oversized files before calling Images", async () => {
     const { binding } = createMockImagesBinding()
-    const bucket = { put: vi.fn() } as unknown as R2Bucket
     const env = {
       DB: {} as D1Database,
-      AVATARS_BUCKET: bucket,
       IMAGES: binding,
       DEV_ADMIN_EMAIL: "admin@lunacal.local"
     } as Env
 
     const badMimeForm = new FormData()
-    badMimeForm.append("file", new File([new Uint8Array([1, 2, 3])], "test.svg", { type: "image/svg+xml" }))
+    badMimeForm.append(
+      "file",
+      new File([new Uint8Array([1, 2, 3])], "test.svg", { type: "image/svg+xml" })
+    )
     const badMimeRes = await handleAvatarRequest(
       new Request("https://example.com/api/admin/settings/avatar", {
         method: "POST",
@@ -178,7 +238,7 @@ describe("handleAvatarRequest", () => {
       env
     )
     expect(badMimeRes?.status).toBe(400)
-    expect(bucket.put).not.toHaveBeenCalled()
+    expect(binding.input).not.toHaveBeenCalled()
 
     const bigForm = new FormData()
     bigForm.append(
@@ -193,6 +253,6 @@ describe("handleAvatarRequest", () => {
       env
     )
     expect(bigRes?.status).toBe(400)
-    expect(bucket.put).not.toHaveBeenCalled()
+    expect(binding.input).not.toHaveBeenCalled()
   })
 })

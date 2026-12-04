@@ -196,7 +196,7 @@ function AdminSettingsPage() {
               )}
             </div>
             <p className="text-xs text-zinc-500">
-              JPEG / PNG / WebP / AVIF / GIF（最大 5MB）。自動で 512×512 の AVIF 形式に圧縮し、圧縮後の画像のみ R2 に保存されます。
+              JPEG / PNG / WebP / AVIF / GIF（最大 5MB）。自動で 512×512 の AVIF 形式に圧縮し、圧縮後の画像のみデータベースに保存されます。
             </p>
           </div>
         </div>

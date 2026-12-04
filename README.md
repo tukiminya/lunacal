@@ -2,7 +2,7 @@
 
 # LunaCal
 
-個人セルフホスト向けのシンプルな予約受付アプリ。単一の Cloudflare Worker 上で静的 SPA と API の両方を配信し、Cloudflare D1 / KV / R2 / Images を利用して予約・プロフィールアイコン（AVIF 圧縮）・複数アカウントの Google Calendar 連携を管理、管理画面を Cloudflare Access で保護します。
+個人セルフホスト向けのシンプルな予約受付アプリ。単一の Cloudflare Worker 上で静的 SPA と API の両方を配信し、Cloudflare D1 / KV / Images を利用して予約・プロフィールアイコン（AVIF 圧縮して D1 に base64 保存）・複数アカウントの Google Calendar 連携を管理、管理画面を Cloudflare Access で保護します。
 
 ## 技術スタック
 
@@ -11,9 +11,9 @@
 - **TanStack Router** (file-based routing) + **TanStack Query**
 - **Tailwind CSS v4**
 - **Cloudflare Workers** (単一 Worker: `@cloudflare/vite-plugin` + Workers Assets SPA + `/api/*` Worker ハンドラ)
-- **Cloudflare D1** (予約・イベント・受付時間・Google カレンダー連携情報)
+- **Cloudflare D1** (予約・イベント・受付時間・Google カレンダー連携情報・プロフィールアイコンの base64 データ)
 - **Cloudflare KV** (`OAUTH_KV`: Google OAuth 2.0 の一時的な `state` / PKCE `codeVerifier` 管理)
-- **Cloudflare R2 + Cloudflare Images Binding** (`AVATARS_BUCKET` / `IMAGES`: アイコン画像を 512×512 の AVIF へ圧縮し、圧縮後の画像のみ R2 に保存・配信)
+- **Cloudflare Images Binding** (`IMAGES`: アイコン画像を 512×512 の AVIF へ圧縮し、圧縮後の画像のみ base64 化して D1 に保存)
 - **Cloudflare Turnstile** (予約リクエスト・予約確定前のボット検証、ローカル `vite dev` では自動バイパス)
 - **Cloudflare Access** (`Cf-Access-Jwt-Assertion` / `CF_Authorization` JWT を JWKS で検証)
 - **Better Auth OAuth2 (`@better-auth/core/oauth2`)** (Google OAuth 2.0 + PKCE + トークンリフレッシュ)
@@ -30,7 +30,7 @@
 - `/admin/event-types` — 予約メニューの作成・編集・公開/非公開切替・**会議場所（Google Meet / URL / Plain Text、Discord/Slack ロゴ自動表示）**・**Dynamic 所要時間**・**使用する受付時間スケジュール選択**・**承認制（Approved 待ち）設定**・**平日限定 / 休日も予約可の設定**・削除・URL コピー
 - `/admin/availability` — **複数の受付時間スケジュール管理**（曜日ごとの複数時間帯・一括適用・曜日コピー）と特定日の例外設定（終日休み / 特別受付時間）
 - `/admin/calendars` — **Google Calendar 複数アカウント連携**（アカウント追加、カレンダーごとの重複チェック ON/OFF、新規予約の書き込み先アカウント/カレンダー選択、再同期、連携解除）
-- `/admin/settings` — プロフィールアイコン（AVIF 自動圧縮・R2 保存）・表示名・自己紹介・基準タイムゾーン設定
+- `/admin/settings` — プロフィールアイコン（AVIF 自動圧縮・D1 保存）・表示名・自己紹介・基準タイムゾーン設定
 
 ## ローカル開発
 
@@ -61,11 +61,10 @@ pnpm build
 
 ## Cloudflare 本番デプロイ手順
 
-1. **D1 データベース・KV Namespace・R2 バケットを作成**
+1. **D1 データベース・KV Namespace を作成**
    ```bash
    pnpm wrangler d1 create lunacal-db
    pnpm wrangler kv namespace create OAUTH_KV
-   pnpm wrangler r2 bucket create lunacal-avatars
    ```
    出力された `database_id` と KV `id` を `wrangler.jsonc` に設定します。
    プロフィールアイコンの AVIF 圧縮には `wrangler.jsonc` の `images` バインディング（Cloudflare Images Transformations：月 5,000 変換まで無料）を利用します。ローカル開発時に AVIF エンコードがローカルシミュレータで動かない場合は `wrangler.jsonc` の `images` に `"remote": true` を追加してください。

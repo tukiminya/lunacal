@@ -1,13 +1,15 @@
 import { Effect } from "effect"
 import { verifyCloudflareAccess } from "./auth/cloudflareAccess.ts"
-import { dbUpdateHostAvatarKey } from "./db/repository.ts"
+import { dbUpdateHostAvatarDataUrl } from "./db/repository.ts"
 import { makeWorkerEnvLayer } from "./env.ts"
 
-export const AVATAR_KEY_PREFIX = "avatars/"
-export const AVATAR_FILENAME_REGEX = /^avt_[a-f0-9]{16}\.avif$/
+export const AVATAR_DATA_URL_PREFIX = "data:image/avif;base64,"
 export const MAX_AVATAR_UPLOAD_BYTES = 5 * 1024 * 1024 // 5 MiB
+export const MAX_AVATAR_COMPRESSED_BYTES = 512 * 1024 // 512 KiB (safely fits D1 text column limits after base64)
 export const AVATAR_OUTPUT_SIZE = 512
 export const AVATAR_AVIF_QUALITY = 80
+
+const BASE64_BODY_REGEX = /^[A-Za-z0-9+/]+={0,2}$/
 
 export const ALLOWED_AVATAR_MIME_TYPES: ReadonlySet<string> = new Set([
   "image/jpeg",
@@ -17,20 +19,30 @@ export const ALLOWED_AVATAR_MIME_TYPES: ReadonlySet<string> = new Set([
   "image/gif"
 ])
 
-export function avatarKeyToPublicUrl(avatarKey: string): string | null {
-  if (!avatarKey.startsWith(AVATAR_KEY_PREFIX)) {
-    return null
+export function bytesToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000
+  const parts: string[] = []
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize)
+    parts.push(String.fromCharCode(...chunk))
   }
-  const filename = avatarKey.slice(AVATAR_KEY_PREFIX.length)
-  if (!AVATAR_FILENAME_REGEX.test(filename)) {
-    return null
-  }
-  return `/api/public/avatar/${filename}`
+  return btoa(parts.join(""))
 }
 
-export function generateAvatarKey(): string {
-  const id = `avt_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`
-  return `${AVATAR_KEY_PREFIX}${id}.avif`
+export function encodeAvifToDataUrl(avifBytes: ArrayBuffer | Uint8Array): string {
+  const bytes = avifBytes instanceof Uint8Array ? avifBytes : new Uint8Array(avifBytes)
+  return `${AVATAR_DATA_URL_PREFIX}${bytesToBase64(bytes)}`
+}
+
+export function normalizeAvatarDataUrl(value: string): string | null {
+  if (!value.startsWith(AVATAR_DATA_URL_PREFIX)) {
+    return null
+  }
+  const base64 = value.slice(AVATAR_DATA_URL_PREFIX.length)
+  if (base64.length === 0 || base64.length % 4 !== 0 || !BASE64_BODY_REGEX.test(base64)) {
+    return null
+  }
+  return value
 }
 
 function jsonResponse(body: unknown, status: number): Response {
@@ -127,6 +139,14 @@ export async function compressAvatarToAvif(
     )
   }
 
+  if (avifBytes.byteLength > MAX_AVATAR_COMPRESSED_BYTES) {
+    throw new AvatarCompressionError(
+      "BadRequestError",
+      400,
+      "圧縮後の画像サイズが上限を超えました。別の画像を選択してください。"
+    )
+  }
+
   return avifBytes
 }
 
@@ -147,40 +167,6 @@ function isUploadedBlobLike(value: unknown): value is UploadedBlobLike {
     "arrayBuffer" in value &&
     typeof (value as { arrayBuffer: unknown }).arrayBuffer === "function"
   )
-}
-
-async function handleGetAvatar(
-  request: Request,
-  env: Env,
-  filename: string
-): Promise<Response> {
-  if (!AVATAR_FILENAME_REGEX.test(filename) || !env.AVATARS_BUCKET) {
-    return new Response("Not Found", { status: 404 })
-  }
-
-  const key = `${AVATAR_KEY_PREFIX}${filename}`
-  const object = await env.AVATARS_BUCKET.get(key)
-  if (!object) {
-    return new Response("Not Found", { status: 404 })
-  }
-
-  const headers = new Headers()
-  headers.set("content-type", object.httpMetadata?.contentType || "image/avif")
-  headers.set("cache-control", "public, max-age=31536000, immutable")
-  headers.set("x-content-type-options", "nosniff")
-  if (object.httpEtag) {
-    headers.set("etag", object.httpEtag)
-  }
-
-  const ifNoneMatch = request.headers.get("if-none-match")
-  if (ifNoneMatch && object.httpEtag && ifNoneMatch === object.httpEtag) {
-    return new Response(null, { status: 304, headers })
-  }
-
-  return new Response(request.method === "HEAD" ? null : object.body, {
-    status: 200,
-    headers
-  })
 }
 
 async function handleUploadAvatar(request: Request, env: Env): Promise<Response> {
@@ -204,16 +190,6 @@ async function handleUploadAvatar(request: Request, env: Env): Promise<Response>
         ...("loginUrl" in err && err.loginUrl ? { loginUrl: err.loginUrl } : {})
       },
       status
-    )
-  }
-
-  if (!env.AVATARS_BUCKET) {
-    return jsonResponse(
-      {
-        _tag: "InternalError",
-        message: "R2 バケット (AVATARS_BUCKET) が設定されていません。"
-      },
-      500
     )
   }
 
@@ -300,37 +276,15 @@ async function handleUploadAvatar(request: Request, env: Env): Promise<Response>
     )
   }
 
-  // Only upload the compressed AVIF bytes to R2 (never store the original image)
-  const newKey = generateAvatarKey()
-  try {
-    await env.AVATARS_BUCKET.put(newKey, avifBytes, {
-      httpMetadata: {
-        contentType: "image/avif",
-        cacheControl: "public, max-age=31536000, immutable"
-      }
-    })
-  } catch (err) {
-    return jsonResponse(
-      {
-        _tag: "InternalError",
-        message: `R2 へのアップロードに失敗しました: ${err instanceof Error ? err.message : String(err)}`
-      },
-      500
-    )
-  }
+  // Only persist the compressed AVIF data URL in D1 (never store the original image)
+  const avatarDataUrl = encodeAvifToDataUrl(avifBytes)
 
   const EnvLive = makeWorkerEnvLayer(() => env)
   const updatedResult = await Effect.runPromise(
-    dbUpdateHostAvatarKey(newKey).pipe(Effect.provide(EnvLive), Effect.result)
+    dbUpdateHostAvatarDataUrl(avatarDataUrl).pipe(Effect.provide(EnvLive), Effect.result)
   )
 
   if (updatedResult._tag === "Failure") {
-    // Clean up newly uploaded object if DB persistence failed
-    try {
-      await env.AVATARS_BUCKET.delete(newKey)
-    } catch {
-      // best-effort cleanup
-    }
     return jsonResponse(
       {
         _tag: "InternalError",
@@ -340,21 +294,12 @@ async function handleUploadAvatar(request: Request, env: Env): Promise<Response>
     )
   }
 
-  const { previousAvatarKey, settings } = updatedResult.success
-  if (previousAvatarKey && previousAvatarKey !== newKey) {
-    try {
-      await env.AVATARS_BUCKET.delete(previousAvatarKey)
-    } catch {
-      // best-effort cleanup of previous avatar
-    }
-  }
-
-  return jsonResponse(settings, 200)
+  return jsonResponse(updatedResult.success, 200)
 }
 
 /**
- * Handles binary avatar endpoints directly using Web Standard Request/Response
- * (GET/HEAD /api/public/avatar/:filename and POST /api/admin/settings/avatar).
+ * Handles binary avatar upload endpoint directly using Web Standard Request/Response
+ * (POST /api/admin/settings/avatar).
  * Returns null if the request should be handled by the Effect HttpApi router.
  */
 export async function handleAvatarRequest(
@@ -362,14 +307,6 @@ export async function handleAvatarRequest(
   env: Env
 ): Promise<Response | null> {
   const url = new URL(request.url)
-
-  if (
-    (request.method === "GET" || request.method === "HEAD") &&
-    url.pathname.startsWith("/api/public/avatar/")
-  ) {
-    const filename = url.pathname.slice("/api/public/avatar/".length)
-    return handleGetAvatar(request, env, filename)
-  }
 
   if (request.method === "POST" && url.pathname === "/api/admin/settings/avatar") {
     return handleUploadAvatar(request, env)
