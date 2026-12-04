@@ -37,17 +37,20 @@
 ローカル開発の管理者認証バイパスおよび Cloudflare Turnstile 検証バイパスは Vite の `import.meta.env.DEV`（`vite dev` 時のみ `true`、本番ビルド `vite build` では静的に `false`）で自動判定されます。
 
 ```bash
-# 1. 依存関係のインストール
+# 1. Node.js / pnpm のセットアップ（mise.toml を使用）
+mise install
+
+# 2. 依存関係のインストール
 pnpm install
 
-# 2. ローカル D1 マイグレーション適用（スキーマ作成 + 初期シード）
+# 3. ローカル D1 マイグレーション適用（スキーマ作成 + 初期シード）
 pnpm db:migrate:local
 
-# 3. Google Calendar 連携をローカルで試す場合は .dev.vars に設定
+# 4. Google Calendar 連携をローカルで試す場合は .dev.vars に設定
 cp .dev.vars.example .dev.vars
 # GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET を記入
 
-# 4. 開発サーバー起動（単一 Worker + Vite HMR + ローカル D1/KV）
+# 5. 開発サーバー起動（単一 Worker + Vite HMR + ローカル D1/KV）
 pnpm dev
 ```
 
