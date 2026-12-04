@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query"
 import { createFileRoute, Link } from "@tanstack/react-router"
 import { ArrowRight, Clock, Globe, Shield } from "lucide-react"
+import { useEffect } from "react"
 import { formatDurationBadge } from "../../shared/duration.ts"
+import { formatHomeTitle, OGP_DEFAULT_TITLE } from "../../shared/ogp.ts"
 import { HostAvatar } from "../components/HostAvatar.tsx"
 import { LocationDisplay } from "../components/LocationDisplay.tsx"
 import { Logo } from "../components/Logo.tsx"
@@ -16,6 +18,10 @@ function PublicHomePage() {
     queryKey: ["public", "profile"],
     queryFn: () => runApi((client) => client.public.getProfile())
   })
+
+  useEffect(() => {
+    document.title = data ? formatHomeTitle(data.host.name) : OGP_DEFAULT_TITLE
+  }, [data])
 
   return (
     <div className="min-h-screen bg-zinc-50">

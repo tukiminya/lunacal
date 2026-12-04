@@ -1,6 +1,7 @@
 import { env as workerEnvBindings } from "cloudflare:workers"
 import { createApiWebHandler } from "./app.ts"
 import { handleAvatarRequest } from "./avatar.ts"
+import { handleOgpPageRequest } from "./ogp.ts"
 
 const apiApp = createApiWebHandler(() => workerEnvBindings)
 
@@ -16,6 +17,6 @@ export default {
       return apiApp.handler(request)
     }
 
-    return new Response("Not Found", { status: 404 })
+    return handleOgpPageRequest(request, env)
   }
 } satisfies ExportedHandler<Env>
