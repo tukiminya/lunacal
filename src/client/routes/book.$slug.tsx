@@ -9,6 +9,7 @@ import {
   ShieldCheck
 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
+import { formatEventTypeTitle, OGP_NOT_FOUND_EVENT_TITLE } from "../../shared/ogp.ts"
 import { recommendTimeSlots } from "../../shared/recommend.ts"
 import type { TimeSlot } from "../../shared/schemas.ts"
 import { BookingFormPanel } from "../components/booking/BookingFormPanel.tsx"
@@ -63,6 +64,17 @@ function BookingSlugPage() {
     queryKey: ["public", "event-type", slug],
     queryFn: () => runApi((client) => client.public.getEventType({ params: { slug } }))
   })
+
+  useEffect(() => {
+    if (eventQuery.data) {
+      document.title = formatEventTypeTitle(
+        eventQuery.data.eventType.title,
+        eventQuery.data.host.name
+      )
+    } else if (eventQuery.error) {
+      document.title = OGP_NOT_FOUND_EVENT_TITLE
+    }
+  }, [eventQuery.data, eventQuery.error])
 
   useEffect(() => {
     const et = eventQuery.data?.eventType

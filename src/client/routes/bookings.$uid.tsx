@@ -15,7 +15,8 @@ import {
   User,
   XCircle
 } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
+import { OGP_BOOKING_CONFIRMATION_TITLE } from "../../shared/ogp.ts"
 import { ReschedulePicker } from "../components/booking/ReschedulePicker.tsx"
 import { LocationDisplay } from "../components/LocationDisplay.tsx"
 import { Logo } from "../components/Logo.tsx"
@@ -34,6 +35,10 @@ function BookingConfirmationPage() {
   const [showCancelForm, setShowCancelForm] = useState(false)
   const [cancelReason, setCancelReason] = useState("")
   const [cancelError, setCancelError] = useState<string | null>(null)
+
+  useEffect(() => {
+    document.title = OGP_BOOKING_CONFIRMATION_TITLE
+  }, [])
 
   const bookingQuery = useQuery({
     queryKey: ["public", "booking", uid],
