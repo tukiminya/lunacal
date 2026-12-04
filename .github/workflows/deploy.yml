@@ -1,0 +1,135 @@
+name: Deploy
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Migrate D1 & Deploy Worker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://cal.tuki.dev
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify before deploy
+        run: pnpm lint && pnpm typecheck && pnpm test
+
+      - name: Configure Wrangler bindings & vars
+        env:
+          D1_DATABASE_ID: ${{ vars.D1_DATABASE_ID }}
+          OAUTH_KV_ID: ${{ vars.OAUTH_KV_ID }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ vars.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ vars.CF_ACCESS_AUD }}
+          CF_ACCESS_ALLOWED_EMAILS: ${{ vars.CF_ACCESS_ALLOWED_EMAILS }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+          GOOGLE_OAUTH_REDIRECT_URI: ${{ vars.GOOGLE_OAUTH_REDIRECT_URI }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const configPath = "wrangler.jsonc";
+            const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+
+            if (process.env.D1_DATABASE_ID) {
+              config.d1_databases[0].database_id = process.env.D1_DATABASE_ID.trim();
+            }
+            if (process.env.OAUTH_KV_ID) {
+              config.kv_namespaces[0].id = process.env.OAUTH_KV_ID.trim();
+            }
+
+            const varKeys = [
+              "CF_ACCESS_TEAM_DOMAIN",
+              "CF_ACCESS_AUD",
+              "CF_ACCESS_ALLOWED_EMAILS",
+              "TURNSTILE_SITE_KEY",
+              "GOOGLE_OAUTH_REDIRECT_URI",
+            ];
+            config.vars = config.vars || {};
+            for (const key of varKeys) {
+              const value = (process.env[key] || "").trim();
+              if (value) {
+                config.vars[key] = value;
+              }
+            }
+
+            if (
+              !config.d1_databases[0].database_id ||
+              /^0+(-0+)*$/.test(config.d1_databases[0].database_id)
+            ) {
+              console.error("Missing D1_DATABASE_ID variable (wrangler.jsonc still has placeholder ID).");
+              process.exit(1);
+            }
+            if (
+              !config.kv_namespaces[0].id ||
+              /^0+$/.test(config.kv_namespaces[0].id)
+            ) {
+              console.error("Missing OAUTH_KV_ID variable (wrangler.jsonc still has placeholder ID).");
+              process.exit(1);
+            }
+
+            fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+          '
+
+      - name: Build
+        run: pnpm build
+
+      - name: Apply D1 migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm exec wrangler d1 migrations apply DB --remote --force -c wrangler.jsonc
+
+      - name: Deploy to Cloudflare Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID || secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const secrets = {};
+            for (const key of ["TURNSTILE_SECRET_KEY", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]) {
+              const value = (process.env[key] || "").trim();
+              if (value) secrets[key] = value;
+            }
+            if (Object.keys(secrets).length > 0) {
+              fs.writeFileSync(
+                path.join(process.env.RUNNER_TEMP, "worker-secrets.json"),
+                JSON.stringify(secrets),
+                { mode: 0o600 },
+              );
+            }
+          '
+          if [ -f "$RUNNER_TEMP/worker-secrets.json" ]; then
+            pnpm exec wrangler deploy --secrets-file "$RUNNER_TEMP/worker-secrets.json"
+            rm -f "$RUNNER_TEMP/worker-secrets.json"
+          else
+            pnpm exec wrangler deploy
+          fi

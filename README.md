@@ -54,12 +54,37 @@ pnpm dev
 ## テスト・ビルド
 
 ```bash
+pnpm lint
 pnpm typecheck
 pnpm test
 pnpm build
 ```
 
-## Cloudflare 本番デプロイ手順
+## GitHub Actions による自動デプロイ（推奨）
+
+Cloudflare リソース（Worker・カスタムドメイン・D1・KV・Access・Turnstile）は `infra` リポジトリの OpenTofu で管理し、bindings・環境変数・D1 マイグレーション・デプロイは `wrangler` と `.github/workflows/deploy.yml` で管理します。
+
+1. **`infra` リポジトリでリソースを作成（`tofu apply`）**し、出力値（`tofu output -json lunacal` / `tofu output -raw cloudflare_account_id`）を確認します。
+2. **Cloudflare Dashboard で LunaCal デプロイ用の API Token を手動作成**します（`tfstate` にトークン値が残らないよう Terraform では新規発行しません）。必要な最小権限:
+   - Account: `Workers Scripts: Edit`, `D1: Edit`, `Workers KV Storage: Edit`, `Workers Observability: Edit`
+3. **`lunacal` リポジトリの Settings → Environments → `production`** に以下を登録します:
+   - **Variables**:
+     - `CLOUDFLARE_ACCOUNT_ID`: Cloudflare アカウント ID
+     - `D1_DATABASE_ID`: `lunacal-db` の D1 Database ID
+     - `OAUTH_KV_ID`: `lunacal-oauth` の KV Namespace ID
+     - `CF_ACCESS_TEAM_DOMAIN`: 例 `tukimi.cloudflareaccess.com`
+     - `CF_ACCESS_AUD`: Cloudflare Access アプリケーションの AUD Tag
+     - `CF_ACCESS_ALLOWED_EMAILS` (任意): 許可する管理者メールアドレス
+     - `TURNSTILE_SITE_KEY`: Turnstile の Site Key
+     - `GOOGLE_OAUTH_REDIRECT_URI` (任意): 例 `https://cal.tuki.dev/api/admin/google/callback`
+   - **Secrets**:
+     - `CLOUDFLARE_API_TOKEN`: 手順 2 で作成した API Token
+     - `TURNSTILE_SECRET_KEY`: Turnstile の Secret Key
+     - `GOOGLE_CLIENT_ID` (任意): Google OAuth Client ID
+     - `GOOGLE_CLIENT_SECRET` (任意): Google OAuth Client Secret
+4. `main` への push または Actions タブの **Deploy → Run workflow** で、テスト → `wrangler.jsonc` 反映 → ビルド → 本番 D1 マイグレーション → Worker デプロイが自動実行されます。
+
+## 手動での Cloudflare デプロイ手順
 
 1. **D1 データベース・KV Namespace を作成**
    ```bash
