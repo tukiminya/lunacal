@@ -20,7 +20,6 @@ interface EventTypeRow {
   readonly max_days_ahead: number
   readonly location_type: LocationType
   readonly location: string
-  readonly allow_weekends: number
   readonly requires_approval: number
   readonly availability_schedule_id?: string | null
   readonly sort_order?: number | null
@@ -44,7 +43,6 @@ function mapEventType(row: EventTypeRow): EventType {
     maxDaysAhead: row.max_days_ahead,
     locationType: row.location_type ?? "plain_text",
     location: row.location,
-    allowWeekends: row.allow_weekends === 1,
     requiresApproval: (row.requires_approval ?? 0) === 1,
     availabilityScheduleId: row.availability_schedule_id || "sched_default",
     sortOrder: row.sort_order ?? 0,
@@ -115,7 +113,6 @@ export const dbCreateEventType = (input: {
   readonly maxDaysAhead: number
   readonly locationType: LocationType
   readonly location: string
-  readonly allowWeekends: boolean
   readonly requiresApproval: boolean
   readonly availabilityScheduleId: string
   readonly isActive: boolean
@@ -135,14 +132,14 @@ export const dbCreateEventType = (input: {
           duration_minutes, duration_options, slot_interval_minutes,
           buffer_before_minutes, buffer_after_minutes,
           min_notice_minutes, max_days_ahead,
-          location_type, location, allow_weekends, requires_approval, availability_schedule_id,
+          location_type, location, requires_approval, availability_schedule_id,
           sort_order, is_active, created_at, updated_at
         ) VALUES (
           ${id}, ${input.slug}, ${input.title}, ${input.description},
           ${input.durationMinutes}, ${durationOptionsJson}, ${input.slotIntervalMinutes},
           ${input.bufferBeforeMinutes}, ${input.bufferAfterMinutes},
           ${input.minNoticeMinutes}, ${input.maxDaysAhead},
-          ${input.locationType}, ${input.location}, ${input.allowWeekends ? 1 : 0}, ${input.requiresApproval ? 1 : 0}, ${input.availabilityScheduleId},
+          ${input.locationType}, ${input.location}, ${input.requiresApproval ? 1 : 0}, ${input.availabilityScheduleId},
           ${nextSortOrder}, ${input.isActive ? 1 : 0}, ${nowIso}, ${nowIso}
         )
       `
@@ -171,7 +168,6 @@ export const dbUpdateEventType = (
       const maxDaysAhead = patch.maxDaysAhead ?? existing.maxDaysAhead
       const locationType = patch.locationType ?? existing.locationType
       const location = patch.location ?? existing.location
-      const allowWeekends = patch.allowWeekends ?? existing.allowWeekends
       const requiresApproval = patch.requiresApproval ?? existing.requiresApproval
       const availabilityScheduleId =
         patch.availabilityScheduleId ?? existing.availabilityScheduleId
@@ -191,7 +187,6 @@ export const dbUpdateEventType = (
           max_days_ahead = ${maxDaysAhead},
           location_type = ${locationType},
           location = ${location},
-          allow_weekends = ${allowWeekends ? 1 : 0},
           requires_approval = ${requiresApproval ? 1 : 0},
           availability_schedule_id = ${availabilityScheduleId},
           is_active = ${isActive ? 1 : 0},

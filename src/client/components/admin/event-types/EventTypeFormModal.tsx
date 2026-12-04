@@ -315,40 +315,6 @@ export function EventTypeFormModal({
           </div>
 
           <div>
-            <span className="block text-xs font-medium text-zinc-700">予約可能な曜日区分</span>
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setForm((prev) => ({ ...prev, allowWeekends: false }))}
-                className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
-                  !form.allowWeekends
-                    ? "border-zinc-900 bg-zinc-900 text-white"
-                    : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
-                }`}
-              >
-                <p className="font-semibold">平日限定</p>
-                <p className={`mt-0.5 ${!form.allowWeekends ? "text-zinc-300" : "text-zinc-500"}`}>
-                  月〜金のみ予約可能
-                </p>
-              </button>
-              <button
-                type="button"
-                onClick={() => setForm((prev) => ({ ...prev, allowWeekends: true }))}
-                className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
-                  form.allowWeekends
-                    ? "border-zinc-900 bg-zinc-900 text-white"
-                    : "border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50"
-                }`}
-              >
-                <p className="font-semibold">休日も予約可</p>
-                <p className={`mt-0.5 ${form.allowWeekends ? "text-zinc-300" : "text-zinc-500"}`}>
-                  土日も含めて予約可能
-                </p>
-              </button>
-            </div>
-          </div>
-
-          <div>
             <span className="block text-xs font-medium text-zinc-700">予約の確定方式</span>
             <div className="mt-1.5 grid grid-cols-2 gap-2">
               <button

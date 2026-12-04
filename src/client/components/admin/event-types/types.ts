@@ -15,7 +15,6 @@ export interface EventTypeFormState {
   maxDaysAhead: number
   locationType: LocationType
   location: string
-  allowWeekends: boolean
   requiresApproval: boolean
   availabilityScheduleId: string
   isActive: boolean
@@ -34,7 +33,6 @@ export const DEFAULT_EVENT_TYPE_FORM: EventTypeFormState = {
   maxDaysAhead: 60,
   locationType: "google_meet",
   location: "",
-  allowWeekends: false,
   requiresApproval: false,
   availabilityScheduleId: "sched_default",
   isActive: true

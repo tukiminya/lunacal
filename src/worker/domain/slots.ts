@@ -18,7 +18,6 @@ export interface SlotEventConfig {
   readonly bufferAfterMinutes: number
   readonly minNoticeMinutes: number
   readonly maxDaysAhead: number
-  readonly allowWeekends: boolean
 }
 
 export interface SlotAvailabilityRule {
@@ -137,12 +136,6 @@ export function computeSlotsForRange(
     const parsedYmd = parseYmd(currentYmd)
     if (parsedYmd) {
       const dow = dayOfWeekForYmd(currentYmd)
-      const isWeekend = dow === 0 || dow === 6
-      if (!eventType.allowWeekends && isWeekend) {
-        currentYmd = addDaysYmd(currentYmd, 1)
-        continue
-      }
-
       const override = overridesByDate.get(currentYmd)
       let windows: ReadonlyArray<{ startMin: number; endMin: number }> = []
 
