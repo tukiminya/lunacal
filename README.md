@@ -2,6 +2,8 @@
 
 # LunaCal
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/tukiminya/lunacal)
+
 個人セルフホスト向けのシンプルな予約受付アプリ。単一の Cloudflare Worker 上で静的 SPA と API の両方を配信し、Cloudflare D1 / KV / Images を利用して予約・プロフィールアイコン（AVIF 圧縮して D1 に base64 保存）・複数アカウントの Google Calendar 連携を管理、管理画面を Cloudflare Access で保護します。
 
 ## 技術スタック
@@ -62,6 +64,24 @@ pnpm typecheck
 pnpm test
 pnpm build
 ```
+
+## ワンクリックでデプロイ（Deploy to Cloudflare）
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/tukiminya/lunacal)
+
+上のボタンをクリックすると、自身の GitHub / GitLab アカウントへのリポジトリ複製、D1 データベース・KV Namespace の自動作成、D1 マイグレーションの適用、Cloudflare Workers へのビルド＆デプロイを画面の案内に従って実行できます。
+
+デプロイ時またはデプロイ後に、Cloudflare Dashboard（Worker の **Settings → Variables and Secrets**）で以下を設定してください（詳細手順は下記の「手動での Cloudflare デプロイ手順」も参照してください）：
+
+- **Cloudflare Access（管理画面 `/admin` 保護用・必須）**:
+  - `CF_ACCESS_TEAM_DOMAIN`: 例 `your-team.cloudflareaccess.com`
+  - `CF_ACCESS_AUD`: Cloudflare Access アプリケーションの AUD Tag
+  - `CF_ACCESS_ALLOWED_EMAILS` (任意): 許可する管理者メールアドレス
+- **Cloudflare Turnstile（予約フォームのボット検証用・必須）**:
+  - `TURNSTILE_SITE_KEY` (変数) / `TURNSTILE_SECRET_KEY` (シークレット)
+- **Google Calendar 連携（任意）**:
+  - `GOOGLE_CLIENT_ID` (シークレット) / `GOOGLE_CLIENT_SECRET` (シークレット)
+  - `GOOGLE_OAUTH_REDIRECT_URI` (任意): 例 `https://<your-worker-domain>/api/admin/google/callback`
 
 ## GitHub Actions による自動デプロイ（推奨）
 

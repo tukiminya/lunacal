@@ -45,6 +45,8 @@ jobs:
             const configPath = "wrangler.jsonc";
             const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
 
+            config.workers_dev = false;
+
             if (process.env.D1_DATABASE_ID) {
               config.d1_databases[0].database_id = process.env.D1_DATABASE_ID.trim();
             }
