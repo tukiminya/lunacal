@@ -4,7 +4,7 @@
   "main": "./src/worker/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": false,
+  "workers_dev": true,
   "observability": {
     "enabled": true,
     "head_sampling_rate": 1
@@ -18,25 +18,25 @@
     {
       "binding": "DB",
       "database_name": "lunacal-db",
-      "database_id": "1ae8b5de-0fb0-4f40-b134-7b5cd2ac681b",
+      "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
   "kv_namespaces": [
     {
       "binding": "OAUTH_KV",
-      "id": "2bb0afe3ec2546239bda3847da4651d2"
+      "id": "00000000000000000000000000000000"
     }
   ],
   "images": {
     "binding": "IMAGES"
   },
   "vars": {
-    "CF_ACCESS_TEAM_DOMAIN": "tukimi.cloudflareaccess.com",
-    "CF_ACCESS_AUD": "4741d81f17603424dd5395d222a1f9fd1ea9e56a196e5bc0b6c51956619afe02",
-    "CF_ACCESS_ALLOWED_EMAILS": "me@tuki.dev",
+    "CF_ACCESS_TEAM_DOMAIN": "",
+    "CF_ACCESS_AUD": "",
+    "CF_ACCESS_ALLOWED_EMAILS": "",
     "GOOGLE_OAUTH_REDIRECT_URI": "",
-    "TURNSTILE_SITE_KEY": "0x4AAAAAAGfJA8E7tg_WlCWO",
+    "TURNSTILE_SITE_KEY": "",
     "DEV_ADMIN_EMAIL": "admin@lunacal.local"
   }
 }

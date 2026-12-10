@@ -11,9 +11,9 @@
     "lint": "oxlint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "db:migrate:local": "wrangler d1 migrations apply lunacal-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply lunacal-db --remote",
-    "deploy": "vite build && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "deploy": "vite build && wrangler d1 migrations apply DB --remote && wrangler deploy",
     "cf-typegen": "wrangler types"
   },
   "dependencies": {
@@ -43,5 +43,42 @@
     "vite": "^8.4.0",
     "vitest": "^5.1.2",
     "wrangler": "4.168.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DB": {
+        "description": "予約・イベント・受付時間・Google カレンダー連携情報を保存する Cloudflare D1 データベース"
+      },
+      "OAUTH_KV": {
+        "description": "Google OAuth 2.0 の一時的な state / PKCE codeVerifier を保存する KV Namespace"
+      },
+      "IMAGES": {
+        "description": "プロフィールアイコンを 512x512 AVIF へ圧縮するための Cloudflare Images バインディング"
+      },
+      "CF_ACCESS_TEAM_DOMAIN": {
+        "description": "Cloudflare Access のチームドメイン（例: your-team.cloudflareaccess.com）"
+      },
+      "CF_ACCESS_AUD": {
+        "description": "Cloudflare Access アプリケーションの Audience (AUD) タグ"
+      },
+      "CF_ACCESS_ALLOWED_EMAILS": {
+        "description": "任意: 管理画面へのアクセスを許可するメールアドレス（カンマ区切り）"
+      },
+      "TURNSTILE_SITE_KEY": {
+        "description": "予約フォームのボット検証用 Cloudflare Turnstile サイトキー"
+      },
+      "TURNSTILE_SECRET_KEY": {
+        "description": "予約フォームのボット検証用 Cloudflare Turnstile シークレットキー"
+      },
+      "GOOGLE_CLIENT_ID": {
+        "description": "任意: Google Calendar 連携用の OAuth 2.0 クライアント ID"
+      },
+      "GOOGLE_CLIENT_SECRET": {
+        "description": "任意: Google Calendar 連携用の OAuth 2.0 クライアントシークレット"
+      },
+      "GOOGLE_OAUTH_REDIRECT_URI": {
+        "description": "任意: Google OAuth コールバック URL（未設定時はリクエスト元から自動生成）"
+      }
+    }
   }
 }
